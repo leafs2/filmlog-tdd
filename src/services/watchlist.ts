@@ -1,4 +1,5 @@
 import { nextId, withDefaults } from '../lib/movies'
+import { parseImdbId } from '../lib/validation'
 import type { MovieEntry, WatchlistItem, WatchlistMovie } from '../types/movie'
 import { fetchOmdbDetails, type OmdbOptions } from './omdb'
 import { STORAGE_KEY, browserStorage, loadEntries, saveEntries } from './storage'
@@ -15,7 +16,7 @@ export interface WatchlistOptions {
 
 export type AddToWatchlistResult =
   | { ok: true; item: WatchlistItem }
-  | { ok: false; reason: 'duplicate' | 'already_watched' | 'storage' }
+  | { ok: false; reason: 'invalid' | 'duplicate' | 'already_watched' | 'storage' }
 
 export type RemoveFromWatchlistResult = { ok: true } | { ok: false; reason: 'storage' }
 
@@ -63,9 +64,11 @@ const isoDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 export async function addToWatchlist(
-  imdbId: string,
+  input: string,
   { storage = browserStorage(), today = new Date() }: WatchlistOptions = {},
 ): Promise<AddToWatchlistResult> {
+  const imdbId = parseImdbId(input)
+  if (!imdbId) return { ok: false, reason: 'invalid' }
   if (!storage) return { ok: false, reason: 'storage' }
   const items = loadWatchlist(storage)
   if (items.some((i) => i.imdb_id === imdbId)) return { ok: false, reason: 'duplicate' }

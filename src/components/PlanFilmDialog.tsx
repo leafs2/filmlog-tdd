@@ -11,6 +11,7 @@ interface PlanFilmDialogProps {
 }
 
 const MESSAGES = {
+  invalid: 'This is not a valid IMDb id.',
   duplicate: 'This film is already on your To Watch list.',
   already_watched: 'You have already watched this film.',
   storage: "Couldn't save. Your browser storage may be full or blocked.",
