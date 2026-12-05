@@ -57,6 +57,24 @@ IMDb ID 比對前一律轉成小寫，與待看清單的規則相同。
 | 沒有設定 key | 提示需要設定 TMDB API key，不顯示按鈕 |
 | 錯誤 | 依原因顯示不同訊息，並可重試（見 2.3） |
 
+畫面文字（整合測試依這些文字驗證）：
+
+| 情況 | 文字 |
+|---|---|
+| 區塊標題（`region` 名稱） | Recommended for you |
+| 查詢按鈕 | Get recommendations |
+| 卡片按鈕 | 文字「Plan it」，無障礙名稱「Plan {片名}」 |
+| 沒有 key | 包含「TMDB API key」，說明如何設定 `VITE_TMDB_API_KEY` |
+| 沒有種子 | 包含「Rate a few films 7 or higher」 |
+| 沒有結果 | No new recommendations right now. |
+| key 無效 | 包含「API key」 |
+| 請求太多 | 包含「Too many requests」 |
+| 網路錯誤 | 包含「Couldn't reach TMDB」 |
+| 「Plan it」存檔失敗 | 包含「Couldn't save」（與待看清單相同） |
+| 頁尾出處 | This product uses the TMDB API but is not endorsed or certified by TMDB.，以及連到 `https://www.themoviedb.org/` 的連結「The Movie Database (TMDB)」 |
+
+錯誤訊息使用 `role="alert"`。查詢中不使用 `role="status"`，因為頁面的載入畫面已經使用這個角色。
+
 ## 2. 等價劃分（EP）
 
 ### 2.1 挑種子片：`pickSeeds(movies)`
@@ -152,6 +170,29 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | EP-UI-7 | 連點按鈕 | 查詢中再按一次 | 只查詢一次 |
 | EP-UI-8 | 出處 | — | 頁尾有 TMDB 的出處說明與連結 |
 
+測試對應：
+
+| 編號 | 測試檔 | 驗證重點 |
+|---|---|---|
+| UREC-1 | `useRecommendations.test.ts` | 沒有 key → `no_key`，按了也不查詢 |
+| UREC-2 | 同上 | 有 key → `idle`，不會自動查詢 |
+| UREC-3 | 同上 | 查詢中 → `loading`，完成 → `ready` |
+| UREC-4 | 同上 | EP-UI-4：推薦中的片被加入待看或已看清單（大小寫不同也算）→ 消失 |
+| UREC-5 | 同上 | EP-UI-7：查詢中再按 → 只查詢一次 |
+| UREC-6、7 | 同上 | 每種失敗原因對應到畫面狀態；流程回報 `no_key` → `no_key` |
+| UREC-8 | 同上 | 失敗後可以重試 |
+| UREC-9 | 同上 | 查詢使用按下當時的清單 |
+| UREC-10 | 同上 | 沒有新片 → `ready`，清單為空 |
+| RECI-1 | `Recommend.integration.test.tsx` | 開啟頁面時不發出任何 TMDB 請求（1.1） |
+| RECI-2 | 同上 | EP-UI-1 |
+| RECI-3 | 同上 | EP-UI-2 |
+| RECI-4 | 同上 | EP-UI-3 |
+| RECI-5 | 同上 | EP-UI-4（從「Plan a film」加入同一部片） |
+| RECI-6 | 同上 | EP-UI-5：401、429、網路錯誤各自的訊息，並可重試 |
+| RECI-7 | 同上 | EP-UI-6：沒有種子、沒有結果、沒有 key |
+| RECI-8 | 同上 | EP-UI-7：快速點兩下只查一輪 |
+| RECI-9 | 同上 | EP-UI-8：頁尾出處 |
+
 ## 3. 邊界值分析（BVA）
 
 ### 3.1 評分門檻（≥ 7）
@@ -199,7 +240,7 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | 純函式 | `src/lib/recommend.test.ts` | EP-SEED、EP-RANK、EP-EXCL、BVA-SEED、BVA-SEEDN、BVA-LIMIT | 表格式測試（`it.each`） |
 | TMDB 用戶端 | `src/services/tmdb.test.ts` | EP-TMDB、TMDB-REQ、TMDB-MAP | 注入 `fetchFn`（Stub、Spy）；`vi.stubEnv` 模擬環境變數 |
 | 推薦流程 | `src/services/recommend.test.ts` | EP-REC、BVA-LOOKUP、BVA-LIMIT-4、REC-REAL-1 | 注入假的 TMDB 用戶端（Fake），記錄每個請求；REC-REAL-1 改用真的用戶端加 `fetch` Stub |
-| Hook | `src/hooks/useRecommendations.test.ts` | EP-UI-4、EP-UI-7 | 注入依賴 |
+| Hook | `src/hooks/useRecommendations.test.ts` | UREC（含 EP-UI-4、EP-UI-7） | 注入推薦流程與「是否有 key」 |
 | 畫面整合 | `src/components/Recommend.integration.test.tsx` | EP-UI | Testing Library ＋ MSW 模擬 TMDB（`src/test/tmdbServer.ts`） |
 | E2E | `e2e/recommend.e2e.ts` | E2E-13～ | Puppeteer，在瀏覽器內攔截 TMDB 請求，使用假 key |
 
@@ -228,8 +269,8 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | 0 | 分析（本文件第 1～4 節） | — | — | — |
 | 1 | `lib/recommend.ts` | `a59f5b3` | `a21b1bd` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47486459439)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487049857)（兩個 job 皆通過） |
 | 2 | `services/tmdb.ts` | `f59770c` | `1dda1e1` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47487508589)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487981313)（兩個 job 皆通過） |
-| 3 | `services/recommend.ts` | `6366e08` | （待 commit） | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47490577565)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：（待補） |
-| 4 | hook 與畫面 | | | |
+| 3 | `services/recommend.ts` | `6366e08` | `92f1a7f` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47490577565)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47491100976)（兩個 job 皆通過） |
+| 4 | hook 與畫面 | （待 commit） | | |
 | 5 | E2E | | | |
 
 ### 5.1 階段 1：`lib/recommend.ts`
@@ -415,3 +456,31 @@ Refactor 後，步驟 ② 的程式改變了，所以對新的程式重新植入
 | S18 | 查不到種子時仍然查推薦 | 被殺死 | EP-REC-3、EP-REC-5、EP-REC-7、EP-REC-8 |
 
 **變異分數：20 / 20；Refactor 後 4 / 4。** S16、S17 只有 REC-REAL-1 抓得到，和階段 2 的 TMDB-REQ-5 一樣，是由覆蓋率發現、又被變異測試證明有用的補測。
+
+### 5.4 階段 4：hook 與畫面
+
+測試位於 `src/hooks/useRecommendations.test.ts`（UREC）與 `src/components/Recommend.integration.test.tsx`（RECI），編號見 2.5 節。
+
+| 階段 | 動作 | 結果（本機） |
+|---|---|---|
+| Red | 建立空殼 `useRecommendations`（固定回傳 `idle`、`request` 不做事）與 `RecommendSection`（不顯示任何東西），並接到 `App`；新增 MSW 的 TMDB 模擬伺服器 `src/test/tmdbServer.ts`；寫 13 個 hook 測試與 13 個整合測試 | **25 個失敗、1 個通過**；原有 537 個仍全部通過。Lint 與型別檢查通過 |
+| Green | （待補） | |
+
+**為什麼這一階段的空殼不丟出 `not implemented`**：hook 與元件會在 `App` 裡執行，如果丟出錯誤，整個頁面都無法顯示，原有的 537 個測試（包含其他功能的整合測試）都會一起失敗，紅燈就無法證明「只有新功能還沒做」。所以空殼改成「不做事」：hook 固定回傳 `idle`，元件不顯示任何東西。失敗原因因此是斷言失敗，而不是 `not implemented`：
+
+| 失敗原因 | 數量 | 說明 |
+|---|---|---|
+| `TestingLibraryElementError` | 13 | 整合測試：找不到「Recommended for you」區塊或頁尾的 TMDB 出處 |
+| `AssertionError` | 12 | hook 測試：狀態一直是 `idle`，`recommend` 沒有被呼叫 |
+
+紅燈時通過的 1 個是 **UREC-2**（有 key 時一開始是 `idle`、不會自動查詢）：空殼本來就回傳 `idle` 且不查詢，與規格相同。
+
+測試替身：
+
+| 替身 | 種類 | 用途 |
+|---|---|---|
+| `recommend`、`hasKey`（注入 hook） | Stub ＋ Spy | 控制推薦流程的結果與是否有 key，並記錄呼叫次數與參數 |
+| `deferred()` | — | 讓推薦流程停在「查詢中」，用來驗證 `loading` 狀態與重複點擊（UREC-3、UREC-5） |
+| `src/test/tmdbServer.ts` | Fake（MSW） | 整合測試用的 TMDB 伺服器：依表格回答三種請求，記錄每個請求（`tmdbRequests`），可強制回傳 401、429 或網路錯誤（`tmdbFails`），可替換推薦清單（`tmdbRecommends`） |
+
+整合測試在每個測試前把 TMDB 的 handler 加到既有的 OMDb 模擬伺服器（`server.use(...tmdbHandlers)`），不需要修改 `omdbServer.ts`。其他功能的整合測試沒有加入 TMDB 的 handler，加上 `onUnhandledRequest: 'error'`，如果開啟頁面時誤發 TMDB 請求，那些測試也會失敗。
