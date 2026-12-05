@@ -204,6 +204,30 @@ describe('getRecommendations — equivalence classes', () => {
   })
 })
 
+describe('getRecommendations — with the real TMDB client', () => {
+  // Found by coverage: the real client's recommendations and external-ids
+  // calls were never run, so nothing checked that the key and fetch reach them.
+  it('REC-REAL-1 the api key and fetch are used for all three kinds of request', async () => {
+    const answers: [RegExp, unknown][] = [
+      [/\/find\/tt1000001\?/, { movie_results: [{ id: 101 }] }],
+      [/\/movie\/101\/recommendations\?/, { results: [{ id: 201, title: 'Film 201', release_date: '2010-01-01', poster_path: null, vote_average: 7 }] }],
+      [/\/movie\/201\/external_ids\?/, { imdb_id: 'tt0000201' }],
+    ]
+    const fetchFn = vi.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => answers.find(([pattern]) => pattern.test(url))?.[1],
+    })) as unknown as typeof fetch
+
+    const result = await getRecommendations(input({ watched: [seedA] }), { apiKey: 'real-key', fetchFn })
+
+    expect(ids(result)).toEqual([201])
+    const urls = vi.mocked(fetchFn).mock.calls.map(([url]) => String(url))
+    expect(urls).toHaveLength(3)
+    expect(urls.every((url) => url.includes('api_key=real-key'))).toBe(true)
+  })
+})
+
 describe('getRecommendations — boundary values', () => {
   it('BVA-LIMIT-4 11 new candidates → 10 shown, and the 11th IMDb id is never looked up', async () => {
     const { client, calls } = fakeTmdb({ tmdbIds: TMDB_IDS, recs: { 101: films(301, 11) } })

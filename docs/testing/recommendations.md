@@ -198,7 +198,7 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 |---|---|---|---|
 | 純函式 | `src/lib/recommend.test.ts` | EP-SEED、EP-RANK、EP-EXCL、BVA-SEED、BVA-SEEDN、BVA-LIMIT | 表格式測試（`it.each`） |
 | TMDB 用戶端 | `src/services/tmdb.test.ts` | EP-TMDB、TMDB-REQ、TMDB-MAP | 注入 `fetchFn`（Stub、Spy）；`vi.stubEnv` 模擬環境變數 |
-| 推薦流程 | `src/services/recommend.test.ts` | EP-REC、BVA-LOOKUP、BVA-LIMIT-4 | 注入假的 TMDB 用戶端（Fake），記錄每個請求 |
+| 推薦流程 | `src/services/recommend.test.ts` | EP-REC、BVA-LOOKUP、BVA-LIMIT-4、REC-REAL-1 | 注入假的 TMDB 用戶端（Fake），記錄每個請求；REC-REAL-1 改用真的用戶端加 `fetch` Stub |
 | Hook | `src/hooks/useRecommendations.test.ts` | EP-UI-4、EP-UI-7 | 注入依賴 |
 | 畫面整合 | `src/components/Recommend.integration.test.tsx` | EP-UI | Testing Library ＋ MSW 模擬 TMDB（`src/test/tmdbServer.ts`） |
 | E2E | `e2e/recommend.e2e.ts` | E2E-13～ | Puppeteer，在瀏覽器內攔截 TMDB 請求，使用假 key |
@@ -228,7 +228,7 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | 0 | 分析（本文件第 1～4 節） | — | — | — |
 | 1 | `lib/recommend.ts` | `a59f5b3` | `a21b1bd` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47486459439)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487049857)（兩個 job 皆通過） |
 | 2 | `services/tmdb.ts` | `f59770c` | `1dda1e1` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47487508589)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487981313)（兩個 job 皆通過） |
-| 3 | `services/recommend.ts` | （待 commit） | | |
+| 3 | `services/recommend.ts` | `6366e08` | （待 commit） | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47490577565)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：（待補） |
 | 4 | hook 與畫面 | | | |
 | 5 | E2E | | | |
 
@@ -353,7 +353,10 @@ BVA-LIMIT-4 在這一層只驗證「最多顯示 10 部」；「第 11 部不查
 | 階段 | 動作 | 結果（本機） |
 |---|---|---|
 | Red | 建立空殼 `getRecommendations`（只會丟出 `not implemented`），以及型別 `TmdbClient`、`RecommendInput`、`RecommendResult`；寫 23 個測試 | **23 個全部失敗**，失敗原因都是 `not implemented`；原有 513 個仍全部通過。Lint 與型別檢查通過 |
-| Green | （待補） | |
+| Green | 實作 `getRecommendations`：沿用階段 1 的 `pickSeeds`、`rankCandidates`、`selectUnknown`，以及階段 2 的 TMDB 用戶端；依序發出請求，`no_key`、`invalid_key`、`rate_limited` 立刻停止 | **第一次執行 23 個全部通過**；全部 536 個通過 |
+| 補測 | 覆蓋率顯示 `services/recommend.ts` 的 Functions 只有 71.42%：真實用戶端轉接 `fetchRecommendations`、`fetchImdbId` 的兩個函式從未執行（EP-REC-10 在第一個請求就停止）。新增 REC-REAL-1 | 24 個全部通過；全部 537 個通過；四項覆蓋率 100% |
+| Refactor | 步驟 ② 中「查種子失敗」與「查推薦失敗」的處理完全相同，合併成一段：查種子失敗時直接把失敗結果當作推薦結果處理 | 仍全部通過；受影響的變異體重新執行，見 5.3.2 |
+| 變異測試 | 20 個變異體，Refactor 後再執行 4 個，見 5.3.2 | **全部被殺死** |
 
 23 個測試的組成：EP-REC 19 個（EP-REC-4、EP-REC-5、EP-REC-9 各 2 個；EP-REC-7、EP-REC-8 分別在查種子、查推薦、查 IMDb ID 三個步驟各測一次，共 6 個）、BVA-LIMIT-4 1 個、BVA-LOOKUP 3 個。
 
@@ -365,3 +368,50 @@ BVA-LIMIT-4 在這一層只驗證「最多顯示 10 部」；「第 11 部不查
 | `vi.fn()` 當作 `fetch` | Spy | EP-REC-10 使用真的 TMDB 用戶端，確認沒有 key 時完全不呼叫 `fetch` |
 
 EP-REC-7、EP-REC-8 的驗證方式：失敗的那個請求必須是 `calls` 的最後一筆，而且只出現一次，代表之後沒有再發出任何請求，也沒有重試。
+
+REC-REAL-1（補測）不使用假用戶端，而是用真的 TMDB 用戶端加上一個依網址回應的 `fetch` Stub，走完一次完整流程，確認 `apiKey` 與 `fetchFn` 有傳到三種請求。
+
+#### 5.3.1 覆蓋率
+
+| 指標 | `src/services/recommend.ts`（補測前 → 後） | 整個專案 | 下限 |
+|---|---|---|---|
+| Statements | 95.83% → **100%** | 98.1% | 95% |
+| Branches | 100% | 94.89% | 90% |
+| Functions | 71.42% → **100%** | 98.89% | 95% |
+| Lines | 94.59% → **100%** | 99.09% | 95% |
+
+#### 5.3.2 變異測試
+
+| 變異體 | 植入的錯誤 | 結果 | 抓到它的測試 |
+|---|---|---|---|
+| R8 | 沒有種子時仍然發請求 | 被殺死 | EP-REC-2 |
+| R4 | 查 IMDb ID 的上限 20 改成 21（改在 `lib/recommend.ts`） | 被殺死 | EP-REC-9、BVA-LOOKUP-2 |
+| R3s | 顯示上限 10 改成 11（改在 `lib/recommend.ts`，由流程測試觀察） | 被殺死 | BVA-LIMIT-4 |
+| S1 | 沒有查詢次數上限 | 被殺死 | EP-REC-9、BVA-LOOKUP-2 |
+| S2 | 次數上限的判斷 `===` 改成 `>` | 被殺死 | EP-REC-9、BVA-LOOKUP-2 |
+| S3 | 湊滿 10 部後仍繼續查 | 被殺死 | BVA-LIMIT-4 |
+| S4 | 不比對待看清單 | 被殺死 | EP-REC-11 |
+| S5 | 種子的 TMDB ID 沒有傳給排序 | 被殺死 | BVA-LOOKUP-3 |
+| S6 | 查種子遇到必須停止的錯誤時不停止 | 被殺死 | EP-REC-7、EP-REC-8、EP-REC-10 |
+| S7 | 查推薦遇到必須停止的錯誤時不停止 | 被殺死 | EP-REC-7、EP-REC-8 |
+| S8 | 查 IMDb ID 遇到必須停止的錯誤時不停止 | 被殺死 | EP-REC-7、EP-REC-8 |
+| S9 | `rate_limited` 不算必須停止的錯誤 | 被殺死 | EP-REC-8 |
+| S10 | 查種子的網路錯誤沒有記下 | 被殺死 | EP-REC-5 |
+| S11 | 查推薦的網路錯誤沒有記下 | 被殺死 | EP-REC-5 |
+| S12 | 所有種子都失敗時仍回傳成功 | 被殺死 | EP-REC-5 |
+| S13 | 只要有一個網路錯誤就整體失敗 | 被殺死 | EP-REC-4 |
+| S14 | 失敗的 IMDb ID 查詢不計入上限 | 被殺死 | EP-REC-9 |
+| S15 | 所有已看的片都當作種子 | 被殺死 | EP-REC-1、EP-REC-2 |
+| S16 | 推薦請求沒有帶入 `apiKey`、`fetchFn` | 被殺死 | REC-REAL-1 |
+| S17 | IMDb ID 請求沒有帶入 `apiKey`、`fetchFn` | 被殺死 | REC-REAL-1 |
+
+Refactor 後，步驟 ② 的程式改變了，所以對新的程式重新植入：
+
+| 變異體 | 植入的錯誤 | 結果 | 抓到它的測試 |
+|---|---|---|---|
+| S5 | 種子的 TMDB ID 沒有傳給排序 | 被殺死 | BVA-LOOKUP-3 |
+| S6＋7 | 查種子或查推薦遇到必須停止的錯誤時不停止 | 被殺死 | EP-REC-7、EP-REC-8、EP-REC-10 |
+| S10＋11 | 種子的網路錯誤沒有記下 | 被殺死 | EP-REC-5 |
+| S18 | 查不到種子時仍然查推薦 | 被殺死 | EP-REC-3、EP-REC-5、EP-REC-7、EP-REC-8 |
+
+**變異分數：20 / 20；Refactor 後 4 / 4。** S16、S17 只有 REC-REAL-1 抓得到，和階段 2 的 TMDB-REQ-5 一樣，是由覆蓋率發現、又被變異測試證明有用的補測。
