@@ -111,6 +111,7 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 |---|---|
 | TMDB-REQ-1～3 | 三個請求的完整網址，與 1.4 節相同 |
 | TMDB-REQ-4 | 沒有傳入 `apiKey` 時，使用 `VITE_TMDB_API_KEY` |
+| TMDB-REQ-5 | 沒有傳入 `apiKey`，也沒有設定 `VITE_TMDB_API_KEY` → `no_key`，不發請求（由覆蓋率發現，見 5.2） |
 | TMDB-MAP-1 | `/find` 取 `movie_results` 的第一筆 |
 | TMDB-MAP-2 | 推薦項目轉成 `TmdbFilm`：`id` → `tmdb_id`、`release_date` 的年份 → `year`、`poster_path` → 完整海報網址、`vote_average` → `tmdb_rating` |
 | TMDB-MAP-3 | 沒有上映日期（空字串或缺少欄位）→ `year` 為 `''` |
@@ -222,7 +223,7 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 |---|---|---|---|---|
 | 0 | 分析（本文件第 1～4 節） | — | — | — |
 | 1 | `lib/recommend.ts` | `a59f5b3` | `a21b1bd` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47486459439)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487049857)（兩個 job 皆通過） |
-| 2 | `services/tmdb.ts` | （待 commit） | | |
+| 2 | `services/tmdb.ts` | `f59770c` | （待 commit） | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47487508589)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：（待補） |
 | 3 | `services/recommend.ts` | | | |
 | 4 | hook 與畫面 | | | |
 | 5 | E2E | | | |
@@ -288,7 +289,10 @@ BVA-LIMIT-4 在這一層只驗證「最多顯示 10 部」；「第 11 部不查
 | 階段 | 動作 | 結果（本機） |
 |---|---|---|
 | Red | 建立空殼 `findTmdbId`、`fetchRecommendations`、`fetchImdbId`（只會丟出 `not implemented`），以及結果型別 `TmdbResult`、`TmdbFailure`；寫 41 個測試 | **41 個全部失敗**，失敗原因都是 `not implemented`；原有 471 個仍全部通過。Lint 與型別檢查通過 |
-| Green | （待補） | |
+| Green | 實作三個函式與共用的 `get()`：沒有 key 就不發請求；HTTP 狀態依 `STATUS_FAILURES` 對應到 401 → `invalid_key`、404 → `not_found`、429 → `rate_limited`，其他非 2xx → `network`；`fetch` 或 JSON 解析丟出錯誤 → `network` | **第一次執行 41 個全部通過**；全部 512 個通過 |
+| 補測 | 覆蓋率顯示 `tmdb.ts` 的 Branches 只有 96.77%：「沒有設定 `VITE_TMDB_API_KEY`」的分支從未執行。新增 TMDB-REQ-5 | 42 個全部通過；全部 513 個通過；`tmdb.ts` 四項覆蓋率 100% |
+| Refactor | 三個函式共用 `get()`，HTTP 狀態集中在 `STATUS_FAILURES` 表格；實作時已完成，沒有另做重構 | — |
+| 變異測試 | 19 個變異體，見 5.2.2 | **19 / 19 被殺死** |
 
 41 個測試的組成：TMDB-REQ 4 個、TMDB-MAP 10 個、EP-TMDB-1～7 對三個函式各 8 個（EP-TMDB-6 有 500 與非 JSON 兩個案例）共 24 個、只出現在特定回應的 EP-TMDB 3 個。
 
@@ -300,3 +304,40 @@ BVA-LIMIT-4 在這一層只驗證「最多顯示 10 部」；「第 11 部不查
 | `offlineFetch()` | Stub | 模擬網路中斷，`fetch` 丟出 `TypeError` |
 | `notJsonFetch()` | Stub | 200 但內容不是 JSON |
 | `vi.stubEnv` | Fake | 模擬 `VITE_TMDB_API_KEY`，不需要真的 key |
+
+#### 5.2.1 覆蓋率
+
+| 指標 | `src/services/tmdb.ts`（補測前 → 後） | 整個專案 | 下限 |
+|---|---|---|---|
+| Statements | 100% | 98.02% | 95% |
+| Branches | 96.77% → **100%** | 94.72% | 90% |
+| Functions | 100% | 98.87% | 95% |
+| Lines | 100% | 99.05% | 95% |
+
+> **TMDB-REQ-5 的意義**：缺少的分支是 `import.meta.env.VITE_TMDB_API_KEY ?? ''` 的 `''`，也就是「完全沒有設定環境變數」。這正是大多數人第一次執行網站時的狀態，推薦區塊必須顯示「需要設定 key」，而不是發出沒有 key 的請求。測試中用 `vi.stubEnv('VITE_TMDB_API_KEY', undefined)` 明確清除變數，所以即使開發者自己的 `.env.local` 有 key，結果也不會改變。
+
+#### 5.2.2 變異測試
+
+| 變異體 | 植入的錯誤 | 結果 | 抓到它的測試 |
+|---|---|---|---|
+| R7 | 401 歸類為 `network` | 被殺死 | EP-TMDB-3 |
+| T1 | 404 歸類為 `network` | 被殺死 | EP-TMDB-2 |
+| T2 | 429 歸類為 `network` | 被殺死 | EP-TMDB-4 |
+| T3 | 不檢查 key 是否為空 | 被殺死 | EP-TMDB-7、TMDB-REQ-5 |
+| T4 | 不檢查 HTTP 狀態，錯誤回應也當成資料 | 被殺死 | EP-TMDB-2～4、EP-TMDB-6 |
+| T5 | 網路錯誤歸類為 `not_found` | 被殺死 | EP-TMDB-5、EP-TMDB-6 |
+| T6 | `/find` 查無結果歸類為 `network` | 被殺死 | EP-TMDB-2 |
+| T7 | `/find` 取最後一筆 | 被殺死 | TMDB-MAP-1 |
+| T8 | 不檢查 `/find` 的回應格式 | 被殺死 | EP-TMDB-6 |
+| T9 | 不檢查推薦清單的回應格式 | 被殺死 | EP-TMDB-6 |
+| T10 | 年份多取到月份 | 被殺死 | TMDB-MAP-2 |
+| T11 | 海報少了網址前綴 | 被殺死 | TMDB-MAP-2 |
+| T12 | 沒有海報時回傳空字串而不是 `null` | 被殺死 | TMDB-MAP-4 |
+| T13 | `imdb_id` 為空字串時保留空字串 | 被殺死 | TMDB-MAP-7 |
+| T14 | 請求第 2 頁 | 被殺死 | TMDB-REQ-2 |
+| T15 | `/find` 少了 `external_source` | 被殺死 | TMDB-REQ-1 |
+| T16 | 沒有環境變數時用預設 key | 被殺死 | TMDB-REQ-5 |
+| T17 | key 的參數名稱寫錯（`apikey`） | 被殺死 | TMDB-REQ-1～4 |
+| T18 | 沒有對應 TMDB 評分 | 被殺死 | TMDB-MAP-2 |
+
+**變異分數：19 / 19。** T16 只有 TMDB-REQ-5 抓得到，代表補測不只提高覆蓋率，也確實擋住了一種錯誤。

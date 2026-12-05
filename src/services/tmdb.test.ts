@@ -70,6 +70,15 @@ describe('requests', () => {
     await findTmdbId('tt0468569', { fetchFn })
     expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('api_key=key-from-env'))
   })
+
+  // Found by coverage: the "variable not set at all" branch was never run.
+  // Unset explicitly, so a developer's own .env.local cannot change the result.
+  it('TMDB-REQ-5 no apiKey option and VITE_TMDB_API_KEY not set → no_key, and no request is sent', async () => {
+    vi.stubEnv('VITE_TMDB_API_KEY', undefined)
+    const fetchFn = mockFetch(200, { movie_results: [{ id: 155 }] })
+    expect(await findTmdbId('tt0468569', { fetchFn })).toEqual({ ok: false, reason: 'no_key' })
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
 })
 
 describe('mapping responses to our fields', () => {
