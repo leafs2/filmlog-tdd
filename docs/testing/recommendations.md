@@ -87,6 +87,7 @@ IMDb ID 比對前一律轉成小寫，與待看清單的規則相同。
 | EP-EXCL-3 | 大小寫不同但同一部片 | `TT0468569` 與已看的 `tt0468569` | 排除 |
 | EP-EXCL-4 | 候選片沒有 IMDb ID | `imdb_id: null` | 排除 |
 | EP-EXCL-5 | 候選片是新的 | 不在任何清單 | 保留 |
+| EP-EXCL-6 | 已知清單中的 ID 是大寫 | 待看清單存了 `TT0816692`，候選片為 `tt0816692` | 排除（由變異體 R6b 發現，見 5.1） |
 
 ### 2.3 TMDB 回應：`services/tmdb.ts`
 
@@ -204,7 +205,7 @@ IMDb ID 比對前一律轉成小寫，與待看清單的規則相同。
 | 階段 | 內容 | 紅燈 commit | 綠燈 commit | CI 結果 |
 |---|---|---|---|---|
 | 0 | 分析（本文件第 1～4 節） | — | — | — |
-| 1 | `lib/recommend.ts` | （待 commit） | | |
+| 1 | `lib/recommend.ts` | `a59f5b3` | （待 commit） | （待補連結） |
 | 2 | `services/tmdb.ts` | | | |
 | 3 | `services/recommend.ts` | | | |
 | 4 | hook 與畫面 | | | |
@@ -217,9 +218,49 @@ IMDb ID 比對前一律轉成小寫，與待看清單的規則相同。
 | 階段 | 動作 | 結果（本機） |
 |---|---|---|
 | Red | 新增型別 `src/types/recommend.ts`，以及只會丟出 `not implemented` 的空殼 `pickSeeds`、`rankCandidates`、`selectUnknown`，讓每個測試都實際跑到；寫 37 個測試 | **37 個全部失敗**，失敗原因都是 `not implemented`；原有 433 個仍全部通過。Lint 與型別檢查通過 |
-| Green | （待補） | |
-| Refactor | （待補） | |
+| Green | 實作三個函式；門檻集中在 `RECOMMEND_LIMITS` | **第一次執行 37 個全部通過**；全部 470 個通過 |
+| Refactor | 移除實作時多寫的「同一份清單重複出現只算一次」：沒有測試要求這個行為，TMDB 也不會在同一頁重複回傳同一部片 | 仍全部通過 |
+| 變異測試 | 16 個變異體，見 5.1.2 | 15 個被殺死、1 個存活（R6b） |
+| 補測 | 依 R6b 新增 EP-EXCL-6 | 38 個全部通過；全部 471 個通過。Lint 與型別檢查通過 |
 
-37 個測試的組成：EP-SEED 9 個、BVA-SEED 4 個、BVA-SEEDN 6 個、EP-RANK 7 個、EP-EXCL 6 個、保留排名順序 1 個、BVA-LIMIT 4 個。EP-SEED-7、EP-RANK-6、EP-EXCL-5、BVA-SEEDN-5 各有兩個案例（例如 EP-SEED-7 分別測 `Can't remember` 與空白日期）。
+紅燈的 37 個測試組成：EP-SEED 9 個、BVA-SEED 4 個、BVA-SEEDN 6 個、EP-RANK 7 個、EP-EXCL 6 個、保留排名順序 1 個、BVA-LIMIT 4 個。EP-SEED-7、EP-RANK-6、EP-EXCL-5、BVA-SEEDN-5 各有兩個案例（例如 EP-SEED-7 分別測 `Can't remember` 與空白日期）。
 
 BVA-LIMIT-4 在這一層只驗證「最多顯示 10 部」；「第 11 部不查 IMDb ID」屬於流程，在階段 3 的 `src/services/recommend.test.ts` 驗證。
+
+#### 5.1.1 覆蓋率
+
+| 指標 | `src/lib/recommend.ts` | 整個專案 | 下限 |
+|---|---|---|---|
+| Statements | 100% | 97.94% | 95% |
+| Branches | 100% | 94.49% | 90% |
+| Functions | 100% | 98.85% | 95% |
+| Lines | 100% | 99.02% | 95% |
+
+#### 5.1.2 變異測試
+
+每次只植入一個錯誤，執行 `src/lib/recommend.test.ts`，跑完立即還原。
+
+| 變異體 | 植入的錯誤 | 結果 | 抓到它的測試 |
+|---|---|---|---|
+| R1 | 評分門檻 `>=` 改成 `>` | 被殺死 | BVA-SEED-2 |
+| R2 | 種子上限 3 改成 4 | 被殺死 | BVA-SEEDN-5 |
+| R3 | 顯示上限 10 改成 11 | 被殺死 | BVA-LIMIT-4 |
+| R5 | 排序時不比推薦次數 | 被殺死 | EP-RANK-1 |
+| R6 | 候選片的 IMDb ID 不轉小寫 | 被殺死 | EP-EXCL-3、EP-EXCL-5 |
+| R6b | 已知清單的 IMDb ID 不轉小寫 | **存活** → 補 EP-EXCL-6 後被殺死 | EP-EXCL-6 |
+| RA | 種子排序不比觀看日期 | 被殺死 | EP-SEED-6、EP-SEED-7 |
+| RB | 種子同分時 `id` 大的優先 | 被殺死 | EP-SEED-8 |
+| RC | 排序時不比 TMDB 評分 | 被殺死 | EP-RANK-2 |
+| RD | 片名排序反過來 | 被殺死 | EP-RANK-3 |
+| RE | 不排除種子片本身 | 被殺死 | EP-RANK-5 |
+| RF | 重複推薦不累加次數 | 被殺死 | EP-RANK-1、EP-RANK-4 |
+| RG | 保留沒有 IMDb ID 的片 | 被殺死 | EP-EXCL-4 |
+| RH | 保留已看過、已在待看的片 | 被殺死 | EP-EXCL-1～3、保留排名順序 |
+| RI | 回傳原本大小寫的 IMDb ID | 被殺死 | EP-EXCL-5 |
+| RJ | 數量上限的判斷 `===` 改成 `>` | 被殺死 | BVA-LIMIT-4 |
+
+**變異分數：補測前 15 / 16，補測後 16 / 16。**
+
+> **R6b 為什麼是真的漏洞**：原本的測試裡，已知清單的 ID 都是小寫，所以拿掉「已知 ID 轉小寫」也不會失敗。但在 IMDb ID 驗證加入之前（commit `298b9de`），待看清單會照使用者輸入的原樣儲存 ID，例如 `TT0816692`。這些舊資料仍可能留在使用者的瀏覽器裡，所以這個轉換是必要的，必須有測試鎖住。
+
+預計的變異體 R4、R7～R9 屬於階段 2～4 的程式，在對應的階段執行。

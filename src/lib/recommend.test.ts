@@ -167,6 +167,13 @@ describe('selectUnknown — leaving out films already known', () => {
       expect(result.map((r) => r.tmdb_id)).toEqual([2])
     })
 
+    // Found by mutant R6b: before IMDb id validation (commit 298b9de) the
+    // watchlist could save an id as typed, e.g. "TT0816692".
+    it('EP-EXCL-6 known id saved in upper case → the same film is still left out', () => {
+      const result = selectUnknown([resolved(1, 'tt0816692'), resolved(2, 'tt1375666')], ['TT0816692'])
+      expect(result.map((r) => r.tmdb_id)).toEqual([2])
+    })
+
     it('EP-EXCL-4 no IMDb id → left out', () => {
       const result = selectUnknown([resolved(1, null), resolved(2, 'tt1375666')], known)
       expect(result.map((r) => r.tmdb_id)).toEqual([2])
