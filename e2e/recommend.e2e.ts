@@ -22,6 +22,8 @@ const shawshank = { id: 1, imdb_id: 'tt0111161', personal_rating: 9, mood_labels
 const badge = (p: Page, id: string) => p.$eval(`[data-testid="${id}"]`, (e) => e.textContent?.trim())
 /** Titles of the recommendation cards, in order. */
 const shown = (p: Page) => p.$$eval(`${SECTION} li p:first-child`, (els) => els.map((e) => e.textContent?.trim()))
+const IDLE = 'Find films like the ones you rated highest.'
+const sectionText = (p: Page) => p.$eval(SECTION, (e) => e.textContent ?? '')
 const waitForCards = (p: Page, count: number) =>
   p.waitForFunction((sel, n) => document.querySelectorAll(`${sel} li`).length === n, {}, SECTION, count)
 
@@ -42,11 +44,12 @@ describe('Recommended for you', () => {
     const app = await openApp({ entries: [shawshank] })
     page = app.page
     expect(app.log.tmdb).toEqual([]) // nothing is fetched until the visitor asks
+    expect(await sectionText(page)).toContain(IDLE)
 
     await click(page, 'Get recommendations')
     await waitForCards(page, 2)
     expect(await shown(page)).toEqual(['The Dark Knight', 'Inception'])
-    expect(await page.$eval(SECTION, (e) => e.textContent)).toContain('2008 · TMDB 8.5')
+    expect(await sectionText(page)).toContain('2008 · TMDB 8.5')
     expect(app.log.tmdb).toEqual([
       '/find/tt0111161',
       '/movie/278/recommendations',
@@ -63,6 +66,7 @@ describe('Recommended for you', () => {
     await waitForApp(page)
     expect(await badge(page, 'watchlist-badge')).toBe('1 To Watch')
     expect(app.log.tmdb).toHaveLength(4) // the reload asks TMDB nothing
+    expect(await sectionText(page)).toContain(IDLE)
   })
 
   it('E2E-14 TMDB rejects the key → the visitor is told what to check', async () => {

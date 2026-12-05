@@ -272,7 +272,7 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | 2 | `services/tmdb.ts` | `f59770c` | `1dda1e1` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47487508589)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487981313)（兩個 job 皆通過） |
 | 3 | `services/recommend.ts` | `6366e08` | `92f1a7f` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47490577565)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47491100976)（兩個 job 皆通過） |
 | 4 | hook 與畫面 | `bef7c0e` | `ed78cde` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47491596029)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47494099488)（兩個 job 皆通過） |
-| 5 | E2E | （待 commit） | | |
+| 5 | E2E | `8d84c85` | （待 commit） | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47495563342)（Lint、型別檢查、單元與整合測試、建置都通過，只有「E2E tests」失敗）；綠燈：（待補） |
 
 ### 5.1 階段 1：`lib/recommend.ts`
 
@@ -549,7 +549,7 @@ Refactor 後，步驟 ② 的程式改變了，所以對新的程式重新植入
 
 | 編號 | 驗證 | 對應 |
 |---|---|---|
-| E2E-13 | 開啟頁面不發 TMDB 請求；按「Get recommendations」後依序發出 4 個請求、顯示兩張卡片（含年份與評分）；「Plan it」後卡片消失、想看清單變成 1；重新整理後想看清單仍是 1，而且沒有再發 TMDB 請求 | 1.1、EP-UI-1、EP-UI-2 |
+| E2E-13 | 開啟頁面不發 TMDB 請求，並顯示尚未查詢的說明；按「Get recommendations」後依序發出 4 個請求、顯示兩張卡片（含年份與評分）；「Plan it」後卡片消失、想看清單變成 1；重新整理後想看清單仍是 1，沒有再發 TMDB 請求，並回到尚未查詢的說明 | 1.1、EP-UI-1、EP-UI-2 |
 | E2E-14 | TMDB 回傳 401 → 顯示檢查 key 的訊息，沒有卡片 | EP-UI-5 |
 | E2E-15 | 只用鍵盤（Tab、Enter）完成查詢與「Plan it」 | 1.5（無障礙） |
 | E2E-16 | 390px 手機：沒有左右溢出，卡片在畫面內，區塊內文字對比 ≥ 4.5 | 1.5（版面） |
@@ -567,6 +567,8 @@ TMDB 測試資料（與整合測試的 `src/test/tmdbServer.ts` 相同）：
 | 階段 | 動作 | 結果（本機） |
 |---|---|---|
 | Red | 在 `e2e/support.ts` 加入 TMDB 的攔截與測試資料（`openApp` 新增 `tmdb` 選項，`RequestLog` 新增 `tmdb`）；寫 E2E-13～16 | **4 個失敗**；原有 16 個 E2E 仍全部通過。Lint 與型別檢查通過 |
+| Green | `e2e/setup/server.ts` 的建置環境變數加入假的 `VITE_TMDB_API_KEY`（與 OMDb 的假 key 並列），沒有修改任何 `src/` 的程式 | **20 個 E2E 全部通過**（原有 16 ＋ 新增 4）；Lint 與型別檢查通過 |
+| Green（變異測試補測） | 變異 E1（開啟頁面就自動查詢）存活，見下表。在 E2E-13 加上「開啟頁面時與重新整理後，區塊顯示尚未查詢的說明」 | 20 個全部通過；E1 與新增的 E1b 都被殺死 |
 
 **這一階段紅燈的失敗原因**：功能在階段 4 已經完成，E2E 失敗是因為 E2E 的建置（`e2e/setup/server.ts`）只放了假的 OMDb key，沒有 TMDB key，所以網站處於 `no_key` 狀態，沒有「Get recommendations」按鈕。這正是 E2E 要抓的問題：單元與整合測試都用注入或 `vi.stubEnv` 提供 key，只有真正建置出來的網站才會暴露「建置時沒有 key」。綠燈要做的是讓 E2E 建置帶入假的 TMDB key（與 OMDb 相同，透過環境變數傳入，優先於 `.env` 檔案，也避免本機真的 key 被打包進測試建置）。
 
@@ -576,3 +578,23 @@ TMDB 測試資料（與整合測試的 `src/test/tmdbServer.ts` 相同）：
 | E2E-15 | 按了 80 次 Tab 都沒有到達「Get recommendations」 |
 
 **本機執行 E2E 的注意事項**：`e2e/setup/server.ts` 用 `spawnSync('npx', …)` 與 `process.kill(-pid)`，只能在 Linux／macOS 執行（CI 使用 `ubuntu-latest`）。在 Windows 上驗證時使用一份暫存的設定（`shell: true`、用 `taskkill` 結束伺服器），沒有修改專案檔案；測試內容與 CI 執行的完全相同。
+
+#### 5.5.1 變異測試
+
+E2E 的變異測試改的是**產品程式**（`src/`），看 E2E 能不能抓到。挑選的是單元與整合測試看不到、只有在真的瀏覽器裡才會出現的問題（鍵盤操作、版面、對比），以及整條流程是否串起來。每個變異都重新建置網站，只執行 `e2e/recommend.e2e.ts`。
+
+| 編號 | 變異 | 檔案 | 第一次結果 | 補測後 | 殺死它的測試 |
+|---|---|---|---|---|---|
+| E1 | 開啟頁面就自動查詢（`useEffect` 在掛載時呼叫 `request`） | `useRecommendations.ts` | **存活** | 被殺死 | E2E-13 |
+| E1b | 清單一變就自動查詢（`useEffect` 依賴 `request`） | `useRecommendations.ts` | — | 被殺死 | E2E-13 |
+| E2 | 401 當成網路錯誤 | `tmdb.ts` | 被殺死 | — | E2E-14 |
+| E3 | 「Plan it」什麼都沒存 | `App.tsx` | 被殺死 | — | E2E-13、E2E-15 |
+| E4 | 「Get recommendations」無法用 Tab 到達（`tabIndex={-1}`） | `RecommendSection.tsx` | 被殺死 | — | E2E-15 |
+| E5 | 卡片最小寬度 420px，手機上不改成單欄 | `RecommendSection.tsx` | 被殺死 | — | E2E-16 |
+| E6 | 卡片的年份與評分顏色太淡（`#3a3f55`） | `RecommendSection.tsx` | 被殺死 | — | E2E-16 |
+| E7 | 評分門檻 7 改成 10（找不到種子） | `recommend.ts` | 被殺死 | — | E2E-13～16 |
+
+**變異分數：第一次 6 / 7；補測後 8 / 8。**
+
+- **E1 為什麼一開始存活**：網站載入時，已看清單要等 OMDb 補上電影資料後才出現，所以掛載時自動查詢拿到的是空清單，結果是 `no_seeds`，**一個 TMDB 請求都沒有發**。E2E-13 只檢查「沒有 TMDB 請求」，所以抓不到。但使用者看得到差別：一打開頁面就看到「Rate a few films 7 or higher」，而不是尚未查詢的說明。補上檢查區塊文字後，E1 被殺死。
+- **E1b** 是 E1 的另一種寫法：等清單載入後才查詢，會真的發出 TMDB 請求，所以 E2E-13 的請求紀錄檢查就抓得到。
