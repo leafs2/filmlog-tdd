@@ -243,7 +243,7 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | 推薦流程 | `src/services/recommend.test.ts` | EP-REC、BVA-LOOKUP、BVA-LIMIT-4、REC-REAL-1 | 注入假的 TMDB 用戶端（Fake），記錄每個請求；REC-REAL-1 改用真的用戶端加 `fetch` Stub |
 | Hook | `src/hooks/useRecommendations.test.ts` | UREC（含 EP-UI-4、EP-UI-7） | 注入推薦流程與「是否有 key」 |
 | 畫面整合 | `src/components/Recommend.integration.test.tsx` | EP-UI | Testing Library ＋ MSW 模擬 TMDB（`src/test/tmdbServer.ts`） |
-| E2E | `e2e/recommend.e2e.ts` | E2E-13～ | Puppeteer，在瀏覽器內攔截 TMDB 請求，使用假 key |
+| E2E | `e2e/recommend.e2e.ts` | E2E-13～16 | Puppeteer，在瀏覽器內攔截 TMDB 請求，使用假 key |
 
 所有測試都不需要網路，也不會用到真的 TMDB key。
 
@@ -263,8 +263,6 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 
 ## 5. TDD 執行過程
 
-（開發過程中補上：每個階段的紅燈與綠燈 commit、CI 執行紀錄。）
-
 | 階段 | 內容 | 紅燈 commit | 綠燈 commit | CI 結果 |
 |---|---|---|---|---|
 | 0 | 分析（本文件第 1～4 節） | — | — | — |
@@ -272,7 +270,8 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | 2 | `services/tmdb.ts` | `f59770c` | `1dda1e1` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47487508589)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487981313)（兩個 job 皆通過） |
 | 3 | `services/recommend.ts` | `6366e08` | `92f1a7f` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47490577565)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47491100976)（兩個 job 皆通過） |
 | 4 | hook 與畫面 | `bef7c0e` | `ed78cde` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47491596029)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47494099488)（兩個 job 皆通過） |
-| 5 | E2E | `8d84c85` | （待 commit） | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47495563342)（Lint、型別檢查、單元與整合測試、建置都通過，只有「E2E tests」失敗）；綠燈：（待補） |
+| 5 | E2E | `8d84c85` | `fdf3d14` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47495563342)（Lint、型別檢查、單元與整合測試、建置都通過，只有「E2E tests」失敗）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47497205404)（兩個 job 皆通過） |
+| 6 | 文件與 README（只改文件，不分紅綠燈） | — | （待 commit） | — |
 
 ### 5.1 階段 1：`lib/recommend.ts`
 
@@ -598,3 +597,32 @@ E2E 的變異測試改的是**產品程式**（`src/`），看 E2E 能不能抓�
 
 - **E1 為什麼一開始存活**：網站載入時，已看清單要等 OMDb 補上電影資料後才出現，所以掛載時自動查詢拿到的是空清單，結果是 `no_seeds`，**一個 TMDB 請求都沒有發**。E2E-13 只檢查「沒有 TMDB 請求」，所以抓不到。但使用者看得到差別：一打開頁面就看到「Rate a few films 7 or higher」，而不是尚未查詢的說明。補上檢查區塊文字後，E1 被殺死。
 - **E1b** 是 E1 的另一種寫法：等清單載入後才查詢，會真的發出 TMDB 請求，所以 E2E-13 的請求紀錄檢查就抓得到。
+
+## 6. 總結
+
+| 項目 | 結果 |
+|---|---|
+| 新增的測試 | 單元與整合 131 個（`lib` 38、TMDB 用戶端 42、推薦流程 24、hook 13、畫面整合 14），E2E 4 個 |
+| 整個專案 | 單元與整合 564 個、E2E 20 個，全部通過 |
+| 覆蓋率 | 推薦功能的 5 個程式檔四項都是 100%；整個專案 98.18% / 95.63% / 98.95% / 99.13% |
+| 變異測試 | 83 個（16 ＋ 19 ＋ 20 ＋ 20 ＋ 8，另有階段 3 Refactor 後重跑的 4 個）；第一次存活 4 個（R6b、R-C2、R-C9、E1），補測後全部被殺死 |
+| CI | 5 個紅燈 commit 都只在預期的步驟失敗，5 個綠燈 commit 兩個 job 都通過 |
+
+### 6.1 由覆蓋率與變異測試補上的測試
+
+| 測試 | 怎麼發現的 | 擋住的錯誤 |
+|---|---|---|
+| EP-EXCL-6 | 變異體 R6b 存活 | 舊資料中大寫的 IMDb ID 沒被排除 |
+| TMDB-REQ-5 | 覆蓋率（Branches 96.77%） | 沒有環境變數時使用預設 key（T16） |
+| REC-REAL-1 | 覆蓋率（Functions 71.42%） | 真的用戶端轉接錯誤（S16、S17） |
+| RECI-10 | 覆蓋率（96.15% / 96.77%） | 「Plan it」儲存中可以再按（R-C1） |
+| RECI-8 補 disabled 檢查 | 變異體 R-C2 存活 | 查詢中按鈕沒有停用 |
+| RECI-4 補重新查詢 | 變異體 R-C9 存活 | 舊的儲存失敗訊息一直留著 |
+| E2E-13 補畫面文字檢查 | 變異體 E1 存活 | 開啟頁面就自動查詢 |
+
+### 6.2 已知限制
+
+- **TMDB key 會被打包進前端**：與 OMDb key 相同，沒有後端時無法避免，請使用專用的 key。
+- **一次推薦最多約 26 個請求**：種子片多、推薦重疊少時，查 IMDb ID 的 20 次上限可能不夠湊滿 10 部，這時就以已有的結果為準（BVA-LOOKUP）。
+- **推薦不存檔**：重新整理後要再按一次；這是設計決定（1.3），不是錯誤。
+- **E2E 只能在 macOS 與 Linux 執行**：`e2e/setup/server.ts` 以 `npx` 與 process group 啟動、結束伺服器。本功能在 Windows 上以暫存的設定驗證（5.5），正式紀錄以 CI（Linux）為準。
