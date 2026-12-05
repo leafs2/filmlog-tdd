@@ -130,10 +130,14 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | EP-REC-4 | 部分種子網路錯誤 | 3 部中 1 部 `network` | 用其他 2 部的結果 |
 | EP-REC-5 | 所有種子都失敗 | 3 部都是 `network` | `network` |
 | EP-REC-6 | 所有種子都查不到 | 3 部都是 `not_found` | `ok`，結果為空 |
-| EP-REC-7 | key 無效 | 第一個請求就 401 | `invalid_key`，**立刻停止**，不再發請求 |
+| EP-REC-7 | key 無效 | 查種子、查推薦、查 IMDb ID 任何一步 401 | `invalid_key`，**立刻停止**，不再發請求 |
 | EP-REC-8 | 請求太多 | 任何一步 429 | `rate_limited`，立刻停止 |
 | EP-REC-9 | 查 IMDb ID 時網路錯誤 | 某部候選片的 `external_ids` 失敗 | 跳過該片，計入 20 次上限 |
 | EP-REC-10 | 沒有設定 key | `apiKey` 為空 | `no_key`，不發請求 |
+| EP-REC-11 | 候選片已看過（不是種子）或已在待看清單 | 已看清單與待看清單都要納入比對 | 排除 |
+| EP-REC-12 | 查 IMDb ID 時 TMDB 回應查無此片 | `external_ids` 為 `not_found` | 跳過該片 |
+
+為了能「立刻停止」，各步驟依序發出請求，不同時發出：種子依評分順序逐一查詢，候選片依排名順序逐一查 IMDb ID。
 
 ### 2.5 畫面與 hook
 
@@ -194,7 +198,7 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 |---|---|---|---|
 | 純函式 | `src/lib/recommend.test.ts` | EP-SEED、EP-RANK、EP-EXCL、BVA-SEED、BVA-SEEDN、BVA-LIMIT | 表格式測試（`it.each`） |
 | TMDB 用戶端 | `src/services/tmdb.test.ts` | EP-TMDB、TMDB-REQ、TMDB-MAP | 注入 `fetchFn`（Stub、Spy）；`vi.stubEnv` 模擬環境變數 |
-| 推薦流程 | `src/services/recommend.test.ts` | EP-REC、BVA-LOOKUP | 注入假的 TMDB 用戶端，計算請求次數 |
+| 推薦流程 | `src/services/recommend.test.ts` | EP-REC、BVA-LOOKUP、BVA-LIMIT-4 | 注入假的 TMDB 用戶端（Fake），記錄每個請求 |
 | Hook | `src/hooks/useRecommendations.test.ts` | EP-UI-4、EP-UI-7 | 注入依賴 |
 | 畫面整合 | `src/components/Recommend.integration.test.tsx` | EP-UI | Testing Library ＋ MSW 模擬 TMDB（`src/test/tmdbServer.ts`） |
 | E2E | `e2e/recommend.e2e.ts` | E2E-13～ | Puppeteer，在瀏覽器內攔截 TMDB 請求，使用假 key |
@@ -223,8 +227,8 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 |---|---|---|---|---|
 | 0 | 分析（本文件第 1～4 節） | — | — | — |
 | 1 | `lib/recommend.ts` | `a59f5b3` | `a21b1bd` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47486459439)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487049857)（兩個 job 皆通過） |
-| 2 | `services/tmdb.ts` | `f59770c` | （待 commit） | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47487508589)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：（待補） |
-| 3 | `services/recommend.ts` | | | |
+| 2 | `services/tmdb.ts` | `f59770c` | `1dda1e1` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47487508589)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487981313)（兩個 job 皆通過） |
+| 3 | `services/recommend.ts` | （待 commit） | | |
 | 4 | hook 與畫面 | | | |
 | 5 | E2E | | | |
 
@@ -341,3 +345,23 @@ BVA-LIMIT-4 在這一層只驗證「最多顯示 10 部」；「第 11 部不查
 | T18 | 沒有對應 TMDB 評分 | 被殺死 | TMDB-MAP-2 |
 
 **變異分數：19 / 19。** T16 只有 TMDB-REQ-5 抓得到，代表補測不只提高覆蓋率，也確實擋住了一種錯誤。
+
+### 5.3 階段 3：`services/recommend.ts`
+
+測試位於 `src/services/recommend.test.ts`，編號見 2.4 節與 3.4 節。
+
+| 階段 | 動作 | 結果（本機） |
+|---|---|---|
+| Red | 建立空殼 `getRecommendations`（只會丟出 `not implemented`），以及型別 `TmdbClient`、`RecommendInput`、`RecommendResult`；寫 23 個測試 | **23 個全部失敗**，失敗原因都是 `not implemented`；原有 513 個仍全部通過。Lint 與型別檢查通過 |
+| Green | （待補） | |
+
+23 個測試的組成：EP-REC 19 個（EP-REC-4、EP-REC-5、EP-REC-9 各 2 個；EP-REC-7、EP-REC-8 分別在查種子、查推薦、查 IMDb ID 三個步驟各測一次，共 6 個）、BVA-LIMIT-4 1 個、BVA-LOOKUP 3 個。
+
+測試替身：
+
+| 替身 | 種類 | 用途 |
+|---|---|---|
+| `fakeTmdb(data)` | Fake ＋ Spy | 依表格回答三種請求（表格中沒有的種子查 TMDB ID 時回傳 `not_found`；沒有指定的推薦回傳空清單；沒有指定的候選片，IMDb ID 由 TMDB ID 推算，例如 201 → `tt0000201`），並把每個請求記在 `calls`，用來驗證「沒有發出請求」「第 11 部不查」「失敗後不再發請求」 |
+| `vi.fn()` 當作 `fetch` | Spy | EP-REC-10 使用真的 TMDB 用戶端，確認沒有 key 時完全不呼叫 `fetch` |
+
+EP-REC-7、EP-REC-8 的驗證方式：失敗的那個請求必須是 `calls` 的最後一筆，而且只出現一次，代表之後沒有再發出任何請求，也沒有重試。
