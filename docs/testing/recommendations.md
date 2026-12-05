@@ -192,6 +192,7 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | RECI-7 | 同上 | EP-UI-6：沒有種子、沒有結果、沒有 key |
 | RECI-8 | 同上 | EP-UI-7：快速點兩下只查一輪 |
 | RECI-9 | 同上 | EP-UI-8：頁尾出處 |
+| RECI-10 | 同上 | EP-UI-7（「Plan it」）：儲存中再點一次只加入一次、不顯示錯誤（綠燈時依覆蓋率補上，見 5.4 節） |
 
 ## 3. 邊界值分析（BVA）
 
@@ -270,7 +271,7 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | 1 | `lib/recommend.ts` | `a59f5b3` | `a21b1bd` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47486459439)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487049857)（兩個 job 皆通過） |
 | 2 | `services/tmdb.ts` | `f59770c` | `1dda1e1` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47487508589)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487981313)（兩個 job 皆通過） |
 | 3 | `services/recommend.ts` | `6366e08` | `92f1a7f` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47490577565)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47491100976)（兩個 job 皆通過） |
-| 4 | hook 與畫面 | （待 commit） | | |
+| 4 | hook 與畫面 | `bef7c0e` | （待 commit） | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47491596029)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：（待補） |
 | 5 | E2E | | | |
 
 ### 5.1 階段 1：`lib/recommend.ts`
@@ -464,7 +465,11 @@ Refactor 後，步驟 ② 的程式改變了，所以對新的程式重新植入
 | 階段 | 動作 | 結果（本機） |
 |---|---|---|
 | Red | 建立空殼 `useRecommendations`（固定回傳 `idle`、`request` 不做事）與 `RecommendSection`（不顯示任何東西），並接到 `App`；新增 MSW 的 TMDB 模擬伺服器 `src/test/tmdbServer.ts`；寫 13 個 hook 測試與 13 個整合測試 | **25 個失敗、1 個通過**；原有 537 個仍全部通過。Lint 與型別檢查通過 |
-| Green | （待補） | |
+| Green | 實作 `useRecommendations`：有沒有 key 決定初始狀態（`no_key`／`idle`）；`request` 用 `useRef` 擋住重複請求，結果轉成 `ready`／`failed`／`no_key`；`ready` 的清單每次 render 都用 `selectUnknown` 對照目前的已看與想看清單重新過濾，所以「Plan it」或從別處加入的片會立刻消失。實作 `RecommendSection`（1.5 節的五種狀態與訊息、`role="alert"`、`aria-busy`）、頁尾的 TMDB 出處（`site.tmdb`），並接到 `App` | **564 個測試全部通過**（原有 537 ＋ 新增 27）；Lint 與型別檢查通過 |
+| Green（測試修正） | RECI-8 在綠燈第一次執行時失敗。加探針後發現 `requests=4 plans=2`：MSW 回答得太快，第二次點擊時第一輪已經結束，所以查了兩輪。這是**測試的假設錯了**，不是程式錯：測試想驗證「查詢中再點一次」，卻沒有讓請求真的停在查詢中。修正：在 `tmdbServer.ts` 加入 `tmdbHold()`，讓 TMDB 請求先記錄、再等待放行；測試等到第一個請求送出後再點第二次，然後放行 | RECI-8 通過 |
+| Green（覆蓋率補測） | 覆蓋率顯示 `RecommendSection` 為 96.15％ 敘述／96.77％ 分支，未覆蓋的是「Plan it」的防重複點擊。補上 **RECI-10**：讓 OMDb 回應停住，點兩次「Plan it」，只能加入一次、不能出現錯誤 | 覆蓋率 100％ |
+| Refactor | `Suggestion` 原本同時用 `useRef` 與 `pending` 狀態防重複點擊。點擊是離散事件，React 會在下一次點擊前把 `disabled` 套用上去，所以 ref 是多餘的，移除後只留 `disabled={pending}`。RECI-10 在 Refactor 前後都通過 | 564 個測試全部通過 |
+| Green（變異測試補測） | 變異測試有 2 個存活（見下表），在 RECI-8 加上「查詢中按鈕為 disabled」、在 RECI-4 加上「再按一次 Get recommendations 會清掉儲存失敗的訊息」 | 564 個測試全部通過；2 個存活的變異都被殺死 |
 
 **為什麼這一階段的空殼不丟出 `not implemented`**：hook 與元件會在 `App` 裡執行，如果丟出錯誤，整個頁面都無法顯示，原有的 537 個測試（包含其他功能的整合測試）都會一起失敗，紅燈就無法證明「只有新功能還沒做」。所以空殼改成「不做事」：hook 固定回傳 `idle`，元件不顯示任何東西。失敗原因因此是斷言失敗，而不是 `not implemented`：
 
@@ -481,6 +486,59 @@ Refactor 後，步驟 ② 的程式改變了，所以對新的程式重新植入
 |---|---|---|
 | `recommend`、`hasKey`（注入 hook） | Stub ＋ Spy | 控制推薦流程的結果與是否有 key，並記錄呼叫次數與參數 |
 | `deferred()` | — | 讓推薦流程停在「查詢中」，用來驗證 `loading` 狀態與重複點擊（UREC-3、UREC-5） |
-| `src/test/tmdbServer.ts` | Fake（MSW） | 整合測試用的 TMDB 伺服器：依表格回答三種請求，記錄每個請求（`tmdbRequests`），可強制回傳 401、429 或網路錯誤（`tmdbFails`），可替換推薦清單（`tmdbRecommends`） |
+| `src/test/tmdbServer.ts` | Fake（MSW） | 整合測試用的 TMDB 伺服器：依表格回答三種請求，記錄每個請求（`tmdbRequests`），可強制回傳 401、429 或網路錯誤（`tmdbFails`），可替換推薦清單（`tmdbRecommends`），可讓請求停住直到放行（`tmdbHold`，綠燈時加入，見上方「Green（測試修正）」） |
 
 整合測試在每個測試前把 TMDB 的 handler 加到既有的 OMDb 模擬伺服器（`server.use(...tmdbHandlers)`），不需要修改 `omdbServer.ts`。其他功能的整合測試沒有加入 TMDB 的 handler，加上 `onUnhandledRequest: 'error'`，如果開啟頁面時誤發 TMDB 請求，那些測試也會失敗。
+
+#### 5.4.1 覆蓋率
+
+| 檔案 | Statements | Branches | Functions | Lines |
+|---|---|---|---|---|
+| `src/hooks/useRecommendations.ts` | 100% | 100% | 100% | 100% |
+| `src/components/RecommendSection.tsx`（補 RECI-10 前 → 後） | 96.15% → **100%** | 96.77% → **100%** | 100% | 100% |
+| `src/components/Footer.tsx` | 100% | 100% | 100% | 100% |
+| 整個專案（下限 95／90／95／95） | 98.18% | 95.63% | 98.95% | 99.13% |
+
+#### 5.4.2 變異測試
+
+做法與前幾個階段相同：每次只改一處原始碼，執行對應的測試檔，看是否有測試失敗。hook 的變異只跑 `useRecommendations.test.ts`，元件與頁尾的變異只跑 `Recommend.integration.test.tsx`。
+
+| 編號 | 變異 | 第一次結果 | 補測後 | 殺死它的測試 |
+|---|---|---|---|---|
+| R9 | 清單不依目前的已看與想看清單重新過濾（「Plan it」成功後卡片不消失） | 被殺死 | — | UREC-4 |
+| R-H1 | 拿掉防重複請求的 `busy` | 被殺死 | — | UREC-5 |
+| R-H2 | 沒有 key 仍然查詢 | 被殺死 | — | UREC-1 |
+| R-H3 | 沒有 key 也從 `idle` 開始 | 被殺死 | — | UREC-1 |
+| R-H5 | 不比對想看清單 | 被殺死 | — | UREC-4 |
+| R-H6 | 流程回傳的 `no_key` 被當成失敗 | 被殺死 | — | UREC-7 |
+| R-H7 | 沒有 `loading` 狀態 | 被殺死 | — | UREC-3 |
+| R-H8 | 查完後沒有解除 `busy`（之後再也不能查） | 被殺死 | — | UREC-8 |
+| R-H9 | 預設的 `hasKey` 永遠為真 | 被殺死 | — | RECI-7 |
+| R-C1 | 「Plan it」儲存中沒有 disabled | 被殺死 | — | RECI-10 |
+| R-C2 | 查詢中「Get recommendations」沒有 disabled | **存活** | 被殺死 | RECI-8 |
+| R-C3 | 儲存失敗沒有說明 | 被殺死 | — | RECI-4 |
+| R-C4 | 不顯示 TMDB 的錯誤訊息 | 被殺死 | — | RECI-6 |
+| R-C5 | 401 顯示成網路錯誤的訊息 | 被殺死 | — | RECI-6 |
+| R-C6 | 沒有 key 仍顯示按鈕 | 被殺死 | — | RECI-7 |
+| R-C7 | 沒有新片時不顯示訊息 | 被殺死 | — | RECI-7 |
+| R-C8 | 沒有種子時不顯示提示 | 被殺死 | — | RECI-7 |
+| R-C9 | 再按一次「Get recommendations」不清掉舊的儲存失敗訊息 | **存活** | 被殺死 | RECI-4 |
+| R-F1 | 頁尾沒有 TMDB 聲明 | 被殺死 | — | RECI-9 |
+| R-F2 | 頁尾的 TMDB 連結指向別處 | 被殺死 | — | RECI-9 |
+
+**變異分數：第一次 18 / 20；補測後 20 / 20。**
+
+- **R-C2 為什麼一開始存活**：hook 裡的 `busy` 已經擋住第二次請求，所以按鈕就算沒有 disabled，RECI-8 只檢查「只查一輪」仍然通過。但按鈕不能按是使用者看得到的行為（1.5 節），所以在 RECI-8 加上 `expect(askButton()).toBeDisabled()`。
+- **R-C9 為什麼一開始存活**：沒有測試在儲存失敗後再按一次「Get recommendations」。RECI-4 改成在失敗後恢復 storage、再按一次，並檢查錯誤訊息消失。
+
+#### 5.4.3 瀏覽器檢查
+
+在 `npm run dev`（`localhost:5174`）手動確認：
+
+| 項目 | 結果 |
+|---|---|
+| 沒有 `VITE_TMDB_API_KEY` | 顯示設定 key 的說明，沒有「Get recommendations」按鈕 |
+| 頁尾 | 顯示 TMDB 出處連結與聲明文字，連結指向 `https://www.themoviedb.org/` |
+| 手機寬度 375px | `scrollWidth` 為 375，沒有左右溢出 |
+
+有 key 時的完整流程（查詢、卡片、「Plan it」）由階段 5 的 E2E 測試驗證。

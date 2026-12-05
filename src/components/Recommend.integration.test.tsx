@@ -7,12 +7,13 @@
  */
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { STORAGE_KEY } from '../services/storage'
 import { WATCHLIST_KEY } from '../services/watchlist'
-import { resetOmdb, server } from '../test/omdbServer'
-import { resetTmdb, tmdbFails, tmdbFinds, tmdbHandlers, tmdbRecommends, tmdbRequests } from '../test/tmdbServer'
+import { OMDB_URL, resetOmdb, server } from '../test/omdbServer'
+import { resetTmdb, tmdbFails, tmdbFinds, tmdbHandlers, tmdbHold, tmdbRecommends, tmdbRequests } from '../test/tmdbServer'
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 beforeEach(() => {
@@ -100,6 +101,11 @@ describe('Recommended for you', () => {
     expect(await section().findByRole('alert')).toHaveTextContent("Couldn't save")
     expect(shown()).toEqual(['The Dark Knight', 'Inception'])
     expect(screen.getByTestId('watchlist-badge')).toHaveTextContent('0')
+
+    vi.mocked(Storage.prototype.setItem).mockRestore()
+    await user.click(askButton())
+    await waitFor(() => expect(section().queryByRole('alert')).not.toBeInTheDocument())
+    await waitFor(() => expect(shown()).toEqual(['The Dark Knight', 'Inception']))
   })
 
   it('RECI-5 (EP-UI-4) a recommended film planned another way disappears from the recommendations', async () => {
@@ -156,12 +162,45 @@ describe('Recommended for you', () => {
     expect(section().queryByRole('button', { name: 'Get recommendations' })).not.toBeInTheDocument()
   })
 
-  it('RECI-8 (EP-UI-7) clicking twice quickly → one round of requests', async () => {
+  // TMDB is held so the second click lands while the first round is still
+  // loading: in jsdom, MSW answers so fast that a plain double click arrives
+  // only after the round has finished (and then a new round is correct).
+  it('RECI-8 (EP-UI-7) clicking again while loading → one round of requests', async () => {
     seedWatched([SHAWSHANK_RATED_9])
     const user = await openApp()
-    await user.dblClick(askButton())
+    const release = tmdbHold()
+
+    await user.click(askButton())
+    await waitFor(() => expect(tmdbFinds()).toHaveLength(1))
+    expect(askButton()).toBeDisabled()
+    await user.click(askButton())
+    release()
+
     await waitFor(() => expect(shown()).toEqual(['The Dark Knight', 'Inception']))
     expect(tmdbFinds()).toHaveLength(1)
+  })
+
+  // Found by coverage: nothing clicked "Plan it" a second time while saving.
+  // The OMDb lookup that follows the save is held, so the card is still there.
+  it('RECI-10 clicking "Plan it" again while it is saving → the film is added once, with no error', async () => {
+    const user = await showRecommendations()
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    server.use(
+      http.get(OMDB_URL, async () => {
+        await held
+        return HttpResponse.json({ Response: 'True', Title: 'The Dark Knight', Year: '2008', Type: 'movie', Poster: 'N/A' })
+      }),
+    )
+
+    const plan = section().getByRole('button', { name: 'Plan The Dark Knight' })
+    await user.click(plan)
+    await user.click(plan)
+    release()
+
+    await waitFor(() => expect(shown()).toEqual(['Inception']))
+    expect(section().queryByRole('alert')).not.toBeInTheDocument()
+    expect(wishIds()).toEqual(['tt0468569'])
   })
 
   it('RECI-9 (EP-UI-8) the footer credits TMDB as required by its terms', async () => {

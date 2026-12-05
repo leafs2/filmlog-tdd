@@ -35,9 +35,13 @@ let failure: number | 'network' | null = null
 /** When set, replaces the recommendations of these TMDB ids. */
 let recommendationOverrides: Record<number, ReturnType<typeof movie>[]> = {}
 
-/** Record the request and apply a forced failure, if any. */
-function intercept(request: Request): Response | null {
+/** When set, every answer waits until the test releases it. */
+let gate: Promise<void> | null = null
+
+/** Record the request, wait while held, and apply a forced failure, if any. */
+async function intercept(request: Request): Promise<Response | null> {
   tmdbRequests.push(new URL(request.url))
+  if (gate) await gate
   if (failure === 'network') return HttpResponse.error()
   if (failure !== null) return HttpResponse.json({ status_code: 0, status_message: 'Forced failure' }, { status: failure })
   return null
@@ -46,25 +50,38 @@ function intercept(request: Request): Response | null {
 const notFound = () => HttpResponse.json({ status_code: 34, status_message: 'Not found' }, { status: 404 })
 
 export const tmdbHandlers = [
-  http.get(`${TMDB_URL}/find/:imdbId`, ({ request, params }) => {
-    const forced = intercept(request)
+  http.get(`${TMDB_URL}/find/:imdbId`, async ({ request, params }) => {
+    const forced = await intercept(request)
     if (forced) return forced
     const id = FIND[String(params.imdbId)]
     return HttpResponse.json({ movie_results: id ? [{ id }] : [] })
   }),
-  http.get(`${TMDB_URL}/movie/:id/recommendations`, ({ request, params }) => {
-    const forced = intercept(request)
+  http.get(`${TMDB_URL}/movie/:id/recommendations`, async ({ request, params }) => {
+    const forced = await intercept(request)
     if (forced) return forced
     const id = Number(params.id)
     const results = recommendationOverrides[id] ?? RECOMMENDATIONS[id]
     return results ? HttpResponse.json({ page: 1, results }) : notFound()
   }),
-  http.get(`${TMDB_URL}/movie/:id/external_ids`, ({ request, params }) => {
-    const forced = intercept(request)
+  http.get(`${TMDB_URL}/movie/:id/external_ids`, async ({ request, params }) => {
+    const forced = await intercept(request)
     if (forced) return forced
     return HttpResponse.json({ imdb_id: IMDB[Number(params.id)] ?? null })
   }),
 ]
+
+/**
+ * Hold every TMDB answer until the returned function is called, e.g. to act
+ * while a round is still loading (in jsdom, MSW otherwise answers at once).
+ */
+export function tmdbHold(): () => void {
+  let release!: () => void
+  gate = new Promise((resolve) => (release = resolve))
+  return () => {
+    gate = null
+    release()
+  }
+}
 
 /** Make every TMDB request fail with this HTTP status, or at the network level. */
 export const tmdbFails = (how: number | 'network') => {
@@ -81,6 +98,7 @@ export const tmdbFinds = () => tmdbRequests.filter((u) => u.pathname.includes('/
 
 /** Undo every override and forget recorded requests. */
 export function resetTmdb() {
+  gate = null
   failure = null
   recommendationOverrides = {}
   tmdbRequests.length = 0
