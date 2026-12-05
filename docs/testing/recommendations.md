@@ -204,8 +204,22 @@ IMDb ID 比對前一律轉成小寫，與待看清單的規則相同。
 | 階段 | 內容 | 紅燈 commit | 綠燈 commit | CI 結果 |
 |---|---|---|---|---|
 | 0 | 分析（本文件第 1～4 節） | — | — | — |
-| 1 | `lib/recommend.ts` | | | |
+| 1 | `lib/recommend.ts` | （待 commit） | | |
 | 2 | `services/tmdb.ts` | | | |
 | 3 | `services/recommend.ts` | | | |
 | 4 | hook 與畫面 | | | |
 | 5 | E2E | | | |
+
+### 5.1 階段 1：`lib/recommend.ts`
+
+測試位於 `src/lib/recommend.test.ts`，編號與第 2、3 節相同。
+
+| 階段 | 動作 | 結果（本機） |
+|---|---|---|
+| Red | 新增型別 `src/types/recommend.ts`，以及只會丟出 `not implemented` 的空殼 `pickSeeds`、`rankCandidates`、`selectUnknown`，讓每個測試都實際跑到；寫 37 個測試 | **37 個全部失敗**，失敗原因都是 `not implemented`；原有 433 個仍全部通過。Lint 與型別檢查通過 |
+| Green | （待補） | |
+| Refactor | （待補） | |
+
+37 個測試的組成：EP-SEED 9 個、BVA-SEED 4 個、BVA-SEEDN 6 個、EP-RANK 7 個、EP-EXCL 6 個、保留排名順序 1 個、BVA-LIMIT 4 個。EP-SEED-7、EP-RANK-6、EP-EXCL-5、BVA-SEEDN-5 各有兩個案例（例如 EP-SEED-7 分別測 `Can't remember` 與空白日期）。
+
+BVA-LIMIT-4 在這一層只驗證「最多顯示 10 部」；「第 11 部不查 IMDb ID」屬於流程，在階段 3 的 `src/services/recommend.test.ts` 驗證。
