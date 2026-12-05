@@ -271,8 +271,8 @@ EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchIm
 | 1 | `lib/recommend.ts` | `a59f5b3` | `a21b1bd` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47486459439)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487049857)（兩個 job 皆通過） |
 | 2 | `services/tmdb.ts` | `f59770c` | `1dda1e1` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47487508589)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487981313)（兩個 job 皆通過） |
 | 3 | `services/recommend.ts` | `6366e08` | `92f1a7f` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47490577565)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47491100976)（兩個 job 皆通過） |
-| 4 | hook 與畫面 | `bef7c0e` | （待 commit） | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47491596029)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：（待補） |
-| 5 | E2E | | | |
+| 4 | hook 與畫面 | `bef7c0e` | `ed78cde` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47491596029)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47494099488)（兩個 job 皆通過） |
+| 5 | E2E | （待 commit） | | |
 
 ### 5.1 階段 1：`lib/recommend.ts`
 
@@ -542,3 +542,37 @@ Refactor 後，步驟 ② 的程式改變了，所以對新的程式重新植入
 | 手機寬度 375px | `scrollWidth` 為 375，沒有左右溢出 |
 
 有 key 時的完整流程（查詢、卡片、「Plan it」）由階段 5 的 E2E 測試驗證。
+
+### 5.5 階段 5：E2E
+
+測試位於 `e2e/recommend.e2e.ts`，用 Puppeteer 操作建置後的網站（`vite build` ＋ `vite preview`）。TMDB 的請求在瀏覽器內被攔截，由 `e2e/support.ts` 依下表回答，不連網路、不使用真的 key。
+
+| 編號 | 驗證 | 對應 |
+|---|---|---|
+| E2E-13 | 開啟頁面不發 TMDB 請求；按「Get recommendations」後依序發出 4 個請求、顯示兩張卡片（含年份與評分）；「Plan it」後卡片消失、想看清單變成 1；重新整理後想看清單仍是 1，而且沒有再發 TMDB 請求 | 1.1、EP-UI-1、EP-UI-2 |
+| E2E-14 | TMDB 回傳 401 → 顯示檢查 key 的訊息，沒有卡片 | EP-UI-5 |
+| E2E-15 | 只用鍵盤（Tab、Enter）完成查詢與「Plan it」 | 1.5（無障礙） |
+| E2E-16 | 390px 手機：沒有左右溢出，卡片在畫面內，區塊內文字對比 ≥ 4.5 | 1.5（版面） |
+
+TMDB 測試資料（與整合測試的 `src/test/tmdbServer.ts` 相同）：
+
+| 請求 | 回答 |
+|---|---|
+| `/find/tt0111161` | TMDB id 278 |
+| `/movie/278/recommendations` | The Dark Knight（155，2008，8.5）、Inception（27205，2010，8.4） |
+| `/movie/155/external_ids`、`/movie/27205/external_ids` | `tt0468569`、`tt1375666` |
+| `image.tmdb.org` 的海報 | 本機產生的 SVG |
+| `tmdb: { status: 401 }` | 所有 TMDB 請求都回傳該狀態碼 |
+
+| 階段 | 動作 | 結果（本機） |
+|---|---|---|
+| Red | 在 `e2e/support.ts` 加入 TMDB 的攔截與測試資料（`openApp` 新增 `tmdb` 選項，`RequestLog` 新增 `tmdb`）；寫 E2E-13～16 | **4 個失敗**；原有 16 個 E2E 仍全部通過。Lint 與型別檢查通過 |
+
+**這一階段紅燈的失敗原因**：功能在階段 4 已經完成，E2E 失敗是因為 E2E 的建置（`e2e/setup/server.ts`）只放了假的 OMDb key，沒有 TMDB key，所以網站處於 `no_key` 狀態，沒有「Get recommendations」按鈕。這正是 E2E 要抓的問題：單元與整合測試都用注入或 `vi.stubEnv` 提供 key，只有真正建置出來的網站才會暴露「建置時沒有 key」。綠燈要做的是讓 E2E 建置帶入假的 TMDB key（與 OMDb 相同，透過環境變數傳入，優先於 `.env` 檔案，也避免本機真的 key 被打包進測試建置）。
+
+| 失敗的測試 | 失敗原因 |
+|---|---|
+| E2E-13、E2E-14、E2E-16 | 等不到「Get recommendations」按鈕，30 秒逾時 |
+| E2E-15 | 按了 80 次 Tab 都沒有到達「Get recommendations」 |
+
+**本機執行 E2E 的注意事項**：`e2e/setup/server.ts` 用 `spawnSync('npx', …)` 與 `process.kill(-pid)`，只能在 Linux／macOS 執行（CI 使用 `ubuntu-latest`）。在 Windows 上驗證時使用一份暫存的設定（`shell: true`、用 `taskkill` 結束伺服器），沒有修改專案檔案；測試內容與 CI 執行的完全相同。
