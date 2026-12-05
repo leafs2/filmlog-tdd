@@ -1,0 +1,211 @@
+# 「電影推薦」功能：軟體測試紀錄
+
+分支：`feature/movie-recommendations`
+
+以 TDD 開發：每一層（lib → services → hook 與畫面 → E2E）都先寫會失敗的測試（紅燈），再寫實作（綠燈），然後重構。本文件第 1～4 節是寫測試前的分析，也是測試要驗證的規格；第 5 節之後在開發過程中補上。
+
+## 1. 需求
+
+在待看清單下方新增「Recommended for you」區塊，依使用者已看且評分高的電影，透過 [TMDB API](https://developer.themoviedb.org/) 推薦還沒看過的電影。
+
+### 1.1 使用者看到的流程
+
+1. 按「Get recommendations」才開始查詢；開啟網站時不會自動查詢，以節省 API 額度。
+2. 區塊顯示最多 10 部推薦電影，每部有海報、片名、年份、TMDB 評分。
+3. 按「Plan it」把電影加入待看清單（沿用現有的 `addToWatch`），該片從推薦區塊消失。
+4. 推薦結果不儲存；重新整理頁面後要再按一次。
+
+### 1.2 推薦的計算方式
+
+| 步驟 | 規則 |
+|---|---|
+| ① 挑種子片 | 從已看清單挑**個人評分 ≥ 7** 的電影，依評分由高到低取**最多 3 部**。評分相同時，觀看日期較近的優先（`Can't remember` 與空白視為最舊），再相同時 `id` 較小的優先 |
+| ② 查詢推薦 | 每部種子片：`/find/{imdb_id}` 取得 TMDB ID，再查 `/movie/{tmdb_id}/recommendations`（第 1 頁） |
+| ③ 合併排序 | 依 TMDB ID 合併。排序：被越多部種子推薦越前面 → TMDB 評分（`vote_average`）高者優先 → 片名字母順序 |
+| ④ 排除 | 種子片本身直接排除（比對 TMDB ID，不需額外請求）。其餘候選片依排名順序查 `/movie/{tmdb_id}/external_ids` 取得 IMDb ID，排除**已看過**與**已在待看清單**的電影，也排除沒有 IMDb ID 的電影 |
+| ⑤ 限制數量 | 湊滿 **10 部**就停止；查 IMDb ID 的請求**最多 20 次**，用完就以目前的結果為準 |
+
+IMDb ID 比對前一律轉成小寫，與待看清單的規則相同。
+
+### 1.3 設計決定
+
+- **TMDB 的推薦結果沒有 IMDb ID**，但本專案的已看清單、待看清單、「不重複」規則都以 IMDb ID 為準，所以第 ④ 步要逐一查 `external_ids`。為了不讓一次推薦用掉太多額度，設定 20 次的上限。一次推薦最多約 26 個請求（3 + 3 + 20）。
+- **以按鈕觸發，不自動查詢**：每次開網站都查會很快用完額度，而且推薦不是每次都需要。
+- **推薦結果不存入 `localStorage`**：TMDB 的推薦會變動，而且存檔只放使用者自己填的資料（與 OMDb 資料的處理方式一致）。
+
+### 1.4 API
+
+| 用途 | 請求 | 使用的欄位 |
+|---|---|---|
+| IMDb ID → TMDB ID | `GET /3/find/{imdb_id}?api_key=…&external_source=imdb_id` | `movie_results[0].id` |
+| 推薦清單 | `GET /3/movie/{tmdb_id}/recommendations?api_key=…&page=1` | `results[].id`、`title`、`release_date`、`poster_path`、`vote_average` |
+| TMDB ID → IMDb ID | `GET /3/movie/{tmdb_id}/external_ids?api_key=…` | `imdb_id`（可能為 `null`） |
+
+- Base URL：`https://api.themoviedb.org/3`；海報：`https://image.tmdb.org/t/p/w342{poster_path}`。
+- API key 從 `VITE_TMDB_API_KEY` 讀取，在 build 時打包進前端（與 OMDb key 相同的限制，請使用這個專案專用的 key）。
+- TMDB 的授權只限非商業用途，並要求標示資料來源，所以頁尾要加上 TMDB 的出處說明。
+
+### 1.5 畫面狀態
+
+| 狀態 | 畫面 |
+|---|---|
+| 尚未查詢 | 「Get recommendations」按鈕 |
+| 查詢中 | 按鈕停用，顯示載入中 |
+| 有結果 | 最多 10 張推薦卡片，每張有「Plan it」 |
+| 沒有結果 | 「No new recommendations right now.」 |
+| 沒有種子片 | 提示先幫幾部電影評 7 分以上 |
+| 沒有設定 key | 提示需要設定 TMDB API key，不顯示按鈕 |
+| 錯誤 | 依原因顯示不同訊息，並可重試（見 2.3） |
+
+## 2. 等價劃分（EP）
+
+### 2.1 挑種子片：`pickSeeds(movies)`
+
+| 編號 | 類別 | 代表值 | 預期結果 |
+|---|---|---|---|
+| EP-SEED-1 | 有效：評分在門檻以上 | 評分 8.5 | 是種子 |
+| EP-SEED-2 | 無效：評分低於門檻 | 評分 5 | 不是種子 |
+| EP-SEED-3 | 無效：未評分 | 評分 0 | 不是種子 |
+| EP-SEED-4 | 已看清單是空的 | `[]` | 沒有種子 |
+| EP-SEED-5 | 排序：評分不同 | 7.5、9.0、8.0 | 依序為 9.0、8.0、7.5 |
+| EP-SEED-6 | 排序：評分相同，觀看日期不同 | 同為 8 分，2025-01-01 與 2025-03-01 | 2025-03-01 優先 |
+| EP-SEED-7 | 排序：評分相同，其中一部日期為 `Can't remember` | 同為 8 分 | 有日期的優先 |
+| EP-SEED-8 | 排序：評分與日期都相同 | `id` 2 與 1 | `id` 1 優先 |
+
+### 2.2 合併排序與排除：`rankCandidates(lists, seedTmdbIds)`、`selectUnknown(...)`
+
+| 編號 | 類別 | 代表值 | 預期結果 |
+|---|---|---|---|
+| EP-RANK-1 | 被多部種子推薦 | A 出現在 3 份清單、B 出現在 1 份 | A 排在 B 前面 |
+| EP-RANK-2 | 推薦次數相同，評分不同 | 同為 1 次，評分 7.2 與 8.1 | 8.1 優先 |
+| EP-RANK-3 | 推薦次數與評分都相同 | 片名 `Memento` 與 `Alien` | `Alien` 優先 |
+| EP-RANK-4 | 同一部片出現在多份清單 | 同一個 TMDB ID 出現 2 次 | 只出現 1 次，推薦次數為 2 |
+| EP-RANK-5 | 候選片是種子片本身 | 候選片的 TMDB ID 等於某部種子 | 排除，不查 IMDb ID |
+| EP-RANK-6 | 所有清單都是空的 | `[[], [], []]` | 沒有候選片 |
+| EP-EXCL-1 | 候選片已看過 | IMDb ID 在已看清單 | 排除 |
+| EP-EXCL-2 | 候選片已在待看清單 | IMDb ID 在待看清單 | 排除 |
+| EP-EXCL-3 | 大小寫不同但同一部片 | `TT0468569` 與已看的 `tt0468569` | 排除 |
+| EP-EXCL-4 | 候選片沒有 IMDb ID | `imdb_id: null` | 排除 |
+| EP-EXCL-5 | 候選片是新的 | 不在任何清單 | 保留 |
+
+### 2.3 TMDB 回應：`services/tmdb.ts`
+
+依「使用者要採取的行動」劃分（見 [add-movie.md 3.3.7](add-movie.md) 的教訓：不要把「網路中斷」與「key 無效」歸為同一類）。
+
+| 編號 | 類別 | 回應 | 回傳 | 使用者該做什麼 |
+|---|---|---|---|---|
+| EP-TMDB-1 | 成功 | 200，有資料 | `ok` | — |
+| EP-TMDB-2 | 查無此片 | `/find` 的 `movie_results` 為空，或 404 | `not_found` | 不需處理，跳過這部種子 |
+| EP-TMDB-3 | key 無效 | 401 | `invalid_key` | 檢查 key |
+| EP-TMDB-4 | 請求太多 | 429 | `rate_limited` | 稍後再試 |
+| EP-TMDB-5 | 網路錯誤 | `fetch` 丟出錯誤 | `network` | 檢查網路 |
+| EP-TMDB-6 | 伺服器錯誤或格式不對 | 500，或 JSON 缺少欄位 | `network` | 稍後再試 |
+| EP-TMDB-7 | 沒有設定 key | `apiKey` 為空字串 | `no_key`，不發請求 | 設定 key |
+
+### 2.4 整個流程：`getRecommendations(...)`
+
+| 編號 | 類別 | 情境 | 預期結果 |
+|---|---|---|---|
+| EP-REC-1 | 正常 | 3 部種子都查得到 | `ok`，依 1.2 的規則排序 |
+| EP-REC-2 | 沒有種子 | 沒有評分 ≥ 7 的片 | `no_seeds`，**不發任何請求** |
+| EP-REC-3 | 部分種子查不到 | 3 部中 1 部 `not_found` | 用其他 2 部的結果 |
+| EP-REC-4 | 部分種子網路錯誤 | 3 部中 1 部 `network` | 用其他 2 部的結果 |
+| EP-REC-5 | 所有種子都失敗 | 3 部都是 `network` | `network` |
+| EP-REC-6 | 所有種子都查不到 | 3 部都是 `not_found` | `ok`，結果為空 |
+| EP-REC-7 | key 無效 | 第一個請求就 401 | `invalid_key`，**立刻停止**，不再發請求 |
+| EP-REC-8 | 請求太多 | 任何一步 429 | `rate_limited`，立刻停止 |
+| EP-REC-9 | 查 IMDb ID 時網路錯誤 | 某部候選片的 `external_ids` 失敗 | 跳過該片，計入 20 次上限 |
+| EP-REC-10 | 沒有設定 key | `apiKey` 為空 | `no_key`，不發請求 |
+
+### 2.5 畫面與 hook
+
+| 編號 | 類別 | 情境 | 預期結果 |
+|---|---|---|---|
+| EP-UI-1 | 按下按鈕 | 有結果 | 顯示推薦卡片 |
+| EP-UI-2 | 按「Plan it」成功 | — | 加入待看清單，從推薦中消失，頁首 To Watch 數量 +1 |
+| EP-UI-3 | 按「Plan it」失敗 | 存檔失敗 | 顯示錯誤，卡片保留 |
+| EP-UI-4 | 推薦顯示中，從別處加入同一部片 | 用「Add film」記錄或從搜尋加入待看 | 卡片消失 |
+| EP-UI-5 | 每種錯誤 | `invalid_key`、`rate_limited`、`network` | 各自顯示不同訊息，可重試 |
+| EP-UI-6 | 沒有種子、沒有結果、沒有 key | — | 顯示 1.5 對應的提示 |
+| EP-UI-7 | 連點按鈕 | 查詢中再按一次 | 只查詢一次 |
+| EP-UI-8 | 出處 | — | 頁尾有 TMDB 的出處說明與連結 |
+
+## 3. 邊界值分析（BVA）
+
+### 3.1 評分門檻（≥ 7）
+
+評分最多一位小數，所以門檻兩側是 6.9 與 7.0。
+
+| 編號 | 評分 | 預期結果 |
+|---|---|---|
+| BVA-SEED-1 | 6.9（門檻 − 0.1） | 不是種子 |
+| BVA-SEED-2 | 7.0（門檻） | 是種子 |
+| BVA-SEED-3 | 7.1（門檻 + 0.1） | 是種子 |
+| BVA-SEED-4 | 10（評分上限） | 是種子 |
+
+### 3.2 種子數量（最多 3 部）
+
+| 編號 | 符合條件的片數 | 預期種子數 |
+|---|---|---|
+| BVA-SEEDN-1 | 0 | 0（`no_seeds`） |
+| BVA-SEEDN-2 | 1 | 1 |
+| BVA-SEEDN-3 | 2（上限 − 1） | 2 |
+| BVA-SEEDN-4 | 3（上限） | 3 |
+| BVA-SEEDN-5 | 4（上限 + 1） | 3，評分最低的不選 |
+
+### 3.3 顯示數量（最多 10 部）
+
+| 編號 | 排除後的候選片數 | 預期顯示數 |
+|---|---|---|
+| BVA-LIMIT-1 | 0 | 0（沒有結果） |
+| BVA-LIMIT-2 | 9（上限 − 1） | 9 |
+| BVA-LIMIT-3 | 10（上限） | 10 |
+| BVA-LIMIT-4 | 11（上限 + 1） | 10，且第 11 部**不查** IMDb ID |
+
+### 3.4 查 IMDb ID 的次數（最多 20 次）
+
+| 編號 | 情境 | 預期結果 |
+|---|---|---|
+| BVA-LOOKUP-1 | 前 19 部都已看過，第 20 部是新的 | 查 20 次，顯示 1 部 |
+| BVA-LOOKUP-2 | 前 20 部都已看過，第 21 部是新的 | 查 20 次就停止，第 21 部不查，結果為空 |
+| BVA-LOOKUP-3 | 種子片本身排在候選片中 | 直接排除，不計入 20 次 |
+
+## 4. 測試規劃
+
+| 層級 | 測試檔 | 編號 | 方法 |
+|---|---|---|---|
+| 純函式 | `src/lib/recommend.test.ts` | EP-SEED、EP-RANK、EP-EXCL、BVA-SEED、BVA-SEEDN、BVA-LIMIT | 表格式測試（`it.each`） |
+| TMDB 用戶端 | `src/services/tmdb.test.ts` | EP-TMDB | 注入 `fetchFn`（Stub、Spy） |
+| 推薦流程 | `src/services/recommend.test.ts` | EP-REC、BVA-LOOKUP | 注入假的 TMDB 用戶端，計算請求次數 |
+| Hook | `src/hooks/useRecommendations.test.ts` | EP-UI-4、EP-UI-7 | 注入依賴 |
+| 畫面整合 | `src/components/Recommend.integration.test.tsx` | EP-UI | Testing Library ＋ MSW 模擬 TMDB（`src/test/tmdbServer.ts`） |
+| E2E | `e2e/recommend.e2e.ts` | E2E-13～ | Puppeteer，在瀏覽器內攔截 TMDB 請求，使用假 key |
+
+所有測試都不需要網路，也不會用到真的 TMDB key。
+
+### 4.1 預計的變異測試
+
+| 變異體 | 植入的錯誤 | 預期抓到它的測試 |
+|---|---|---|
+| R1 | 評分門檻 `>= 7` 改成 `> 7` | BVA-SEED-2 |
+| R2 | 種子上限 3 改成 4 | BVA-SEEDN-5 |
+| R3 | 顯示上限 10 改成 11 | BVA-LIMIT-4 |
+| R4 | 查 IMDb ID 的上限 20 改成 21 | BVA-LOOKUP-2 |
+| R5 | 排序時不比推薦次數 | EP-RANK-1 |
+| R6 | 比對 IMDb ID 時不轉小寫 | EP-EXCL-3 |
+| R7 | 401 歸類為 `network` | EP-TMDB-3、EP-REC-7 |
+| R8 | 沒有種子時仍然發請求 | EP-REC-2 |
+| R9 | 「Plan it」成功後不移除卡片 | EP-UI-2 |
+
+## 5. TDD 執行過程
+
+（開發過程中補上：每個階段的紅燈與綠燈 commit、CI 執行紀錄。）
+
+| 階段 | 內容 | 紅燈 commit | 綠燈 commit | CI 結果 |
+|---|---|---|---|---|
+| 0 | 分析（本文件第 1～4 節） | — | — | — |
+| 1 | `lib/recommend.ts` | | | |
+| 2 | `services/tmdb.ts` | | | |
+| 3 | `services/recommend.ts` | | | |
+| 4 | hook 與畫面 | | | |
+| 5 | E2E | | | |
