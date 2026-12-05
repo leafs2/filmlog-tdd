@@ -103,6 +103,22 @@ IMDb ID 比對前一律轉成小寫，與待看清單的規則相同。
 | EP-TMDB-6 | 伺服器錯誤或格式不對 | 500，或 JSON 缺少欄位 | `network` | 稍後再試 |
 | EP-TMDB-7 | 沒有設定 key | `apiKey` 為空字串 | `no_key`，不發請求 | 設定 key |
 
+EP-TMDB-1～7 對三個函式（`findTmdbId`、`fetchRecommendations`、`fetchImdbId`）各測一次。另外兩類只出現在特定回應：`/find` 的 `movie_results` 為空（EP-TMDB-2），以及 `/find` 缺少 `movie_results`、推薦清單缺少 `results`（EP-TMDB-6）。
+
+請求與欄位對應（不屬於 EP 劃分，但規定了和 TMDB 的介面）：
+
+| 編號 | 驗證重點 |
+|---|---|
+| TMDB-REQ-1～3 | 三個請求的完整網址，與 1.4 節相同 |
+| TMDB-REQ-4 | 沒有傳入 `apiKey` 時，使用 `VITE_TMDB_API_KEY` |
+| TMDB-MAP-1 | `/find` 取 `movie_results` 的第一筆 |
+| TMDB-MAP-2 | 推薦項目轉成 `TmdbFilm`：`id` → `tmdb_id`、`release_date` 的年份 → `year`、`poster_path` → 完整海報網址、`vote_average` → `tmdb_rating` |
+| TMDB-MAP-3 | 沒有上映日期（空字串或缺少欄位）→ `year` 為 `''` |
+| TMDB-MAP-4 | 沒有海報 → `poster` 為 `null` |
+| TMDB-MAP-5 | 推薦清單是空的 → 成功，回傳空陣列 |
+| TMDB-MAP-6 | `external_ids` 取 `imdb_id` |
+| TMDB-MAP-7 | `imdb_id` 為 `null`、空字串或缺少 → `null` |
+
 ### 2.4 整個流程：`getRecommendations(...)`
 
 | 編號 | 類別 | 情境 | 預期結果 |
@@ -176,7 +192,7 @@ IMDb ID 比對前一律轉成小寫，與待看清單的規則相同。
 | 層級 | 測試檔 | 編號 | 方法 |
 |---|---|---|---|
 | 純函式 | `src/lib/recommend.test.ts` | EP-SEED、EP-RANK、EP-EXCL、BVA-SEED、BVA-SEEDN、BVA-LIMIT | 表格式測試（`it.each`） |
-| TMDB 用戶端 | `src/services/tmdb.test.ts` | EP-TMDB | 注入 `fetchFn`（Stub、Spy） |
+| TMDB 用戶端 | `src/services/tmdb.test.ts` | EP-TMDB、TMDB-REQ、TMDB-MAP | 注入 `fetchFn`（Stub、Spy）；`vi.stubEnv` 模擬環境變數 |
 | 推薦流程 | `src/services/recommend.test.ts` | EP-REC、BVA-LOOKUP | 注入假的 TMDB 用戶端，計算請求次數 |
 | Hook | `src/hooks/useRecommendations.test.ts` | EP-UI-4、EP-UI-7 | 注入依賴 |
 | 畫面整合 | `src/components/Recommend.integration.test.tsx` | EP-UI | Testing Library ＋ MSW 模擬 TMDB（`src/test/tmdbServer.ts`） |
@@ -205,8 +221,8 @@ IMDb ID 比對前一律轉成小寫，與待看清單的規則相同。
 | 階段 | 內容 | 紅燈 commit | 綠燈 commit | CI 結果 |
 |---|---|---|---|---|
 | 0 | 分析（本文件第 1～4 節） | — | — | — |
-| 1 | `lib/recommend.ts` | `a59f5b3` | （待 commit） | （待補連結） |
-| 2 | `services/tmdb.ts` | | | |
+| 1 | `lib/recommend.ts` | `a59f5b3` | `a21b1bd` | 紅燈：[失敗](https://github.com/leafs2/filmlog-tdd/actions/runs/47486459439)（Lint、型別檢查通過，在「Unit + integration tests」失敗；E2E 通過）；綠燈：[通過](https://github.com/leafs2/filmlog-tdd/actions/runs/47487049857)（兩個 job 皆通過） |
+| 2 | `services/tmdb.ts` | （待 commit） | | |
 | 3 | `services/recommend.ts` | | | |
 | 4 | hook 與畫面 | | | |
 | 5 | E2E | | | |
@@ -264,3 +280,23 @@ BVA-LIMIT-4 在這一層只驗證「最多顯示 10 部」；「第 11 部不查
 > **R6b 為什麼是真的漏洞**：原本的測試裡，已知清單的 ID 都是小寫，所以拿掉「已知 ID 轉小寫」也不會失敗。但在 IMDb ID 驗證加入之前（commit `298b9de`），待看清單會照使用者輸入的原樣儲存 ID，例如 `TT0816692`。這些舊資料仍可能留在使用者的瀏覽器裡，所以這個轉換是必要的，必須有測試鎖住。
 
 預計的變異體 R4、R7～R9 屬於階段 2～4 的程式，在對應的階段執行。
+
+### 5.2 階段 2：`services/tmdb.ts`
+
+測試位於 `src/services/tmdb.test.ts`，編號見 2.3 節。
+
+| 階段 | 動作 | 結果（本機） |
+|---|---|---|
+| Red | 建立空殼 `findTmdbId`、`fetchRecommendations`、`fetchImdbId`（只會丟出 `not implemented`），以及結果型別 `TmdbResult`、`TmdbFailure`；寫 41 個測試 | **41 個全部失敗**，失敗原因都是 `not implemented`；原有 471 個仍全部通過。Lint 與型別檢查通過 |
+| Green | （待補） | |
+
+41 個測試的組成：TMDB-REQ 4 個、TMDB-MAP 10 個、EP-TMDB-1～7 對三個函式各 8 個（EP-TMDB-6 有 500 與非 JSON 兩個案例）共 24 個、只出現在特定回應的 EP-TMDB 3 個。
+
+測試替身：
+
+| 替身 | 種類 | 用途 |
+|---|---|---|
+| `mockFetch(status, body)` | Stub ＋ Spy | 回傳指定的 HTTP 狀態與 JSON，並記錄請求網址（TMDB-REQ）與是否發出請求（EP-TMDB-7） |
+| `offlineFetch()` | Stub | 模擬網路中斷，`fetch` 丟出 `TypeError` |
+| `notJsonFetch()` | Stub | 200 但內容不是 JSON |
+| `vi.stubEnv` | Fake | 模擬 `VITE_TMDB_API_KEY`，不需要真的 key |
