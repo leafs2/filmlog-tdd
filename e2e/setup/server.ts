@@ -1,14 +1,15 @@
 /**
- * Before the E2E run: build the site with a fake OMDb key and serve it.
+ * Before the E2E run: build the site with fake OMDb and TMDB keys and serve it.
  *
  * Build and preview run as separate processes (exactly as `npm run build` /
  * `vite preview` would), so nothing from Vite is left running inside the test
  * process afterwards.
  *
- * The fake key is passed through the environment, which Vite ranks above .env
- * files, so a real key on this machine is never baked into the test build.
- * Every OMDb request is answered by the browser-side stub anyway
- * (see e2e/support.ts).
+ * The fake keys are passed through the environment, which Vite ranks above
+ * .env files, so a real key on this machine is never baked into the test build.
+ * Every OMDb and TMDB request is answered by the browser-side stub anyway
+ * (see e2e/support.ts). Without a TMDB key the site would hide
+ * recommendations altogether (docs/testing/recommendations.md, section 5.5).
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import type { TestProject } from 'vitest/node'
@@ -20,7 +21,7 @@ const PORT = 4178
 // tries the other, so the server is never seen as up.
 const HOST = '127.0.0.1'
 const BASE_URL = `http://${HOST}:${PORT}/`
-const env = { ...process.env, VITE_OMDB_API_KEY: 'e2e-fake-key' }
+const env = { ...process.env, VITE_OMDB_API_KEY: 'e2e-fake-key', VITE_TMDB_API_KEY: 'e2e-fake-tmdb-key' }
 
 async function waitUntilUp(url: string, server: ChildProcess, timeoutMs = 30_000) {
   // If Vite quits (e.g. the port is taken), stop at once: whatever answers on

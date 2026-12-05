@@ -34,6 +34,18 @@ export function Footer() {
             <span>GitHub Repo</span>
           </a>
         </div>
+        <p className="basis-full text-[0.72rem] text-ink-muted">
+          Recommendations from{' '}
+          <a
+            href={site.tmdb.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-ink-secondary no-underline transition-all hover:text-gold"
+          >
+            {site.tmdb.name}
+          </a>
+          . <span>{site.tmdb.notice}</span>
+        </p>
       </div>
     </footer>
   )

@@ -6,8 +6,9 @@
 
 [![CI](https://github.com/leafs2/filmlog-tdd/actions/workflows/ci.yml/badge.svg)](https://github.com/leafs2/filmlog-tdd/actions/workflows/ci.yml)
 [![Powered by OMDb](https://img.shields.io/badge/API-OMDb-4a6fa5?style=flat-square)](https://www.omdbapi.com/)
+[![Recommendations by TMDB](https://img.shields.io/badge/API-TMDB-01b4e4?style=flat-square)](https://www.themoviedb.org/)
 [![React](https://img.shields.io/badge/Stack-React%20%2B%20Tailwind-0f1222?style=flat-square&logo=react&logoColor=61dafb)](https://react.dev/)
-[![Tests](https://img.shields.io/badge/Tests-361%20unit%20%2B%2014%20E2E-2d6a4f?style=flat-square)](docs/testing/add-movie.md)
+[![Tests](https://img.shields.io/badge/Tests-564%20unit%20%2B%2020%20E2E-2d6a4f?style=flat-square)](#軟體測試)
 
 **給每位訪客使用的觀影清單與電影日誌。**
 不需註冊、沒有後端，每個人的清單只存在自己的瀏覽器裡。
@@ -22,6 +23,7 @@
 - [新增的功能：新增、編輯、刪除電影](#新增的功能新增編輯刪除電影)
 - [軟體測試](#軟體測試)
 - [新增的功能：待看清單與狀態轉移](#新增的功能待看清單與狀態轉移)
+- [新增的功能：TMDB 電影推薦](#新增的功能tmdb-電影推薦)
 - [技術架構](#技術架構)
 - [開始使用](#開始使用)
 - [資料格式](#資料格式)
@@ -47,6 +49,7 @@ FilmLog 讓任何拿到網址的人，都能建立自己的觀影紀錄。使用
 - **統計**：總片數、平均 IMDb 評分與個人評分、重看次數、看過的類型數、總觀看時數
 - **海報底片**：首頁的底片區會輪播最近看過的電影海報
 - **待看清單**：記下想看的電影，看完後一鍵移到已看清單
+- **電影推薦**：依你評分高的電影，透過 TMDB 推薦還沒看過的電影，一鍵加入待看清單
 
 ---
 
@@ -97,30 +100,38 @@ FilmLog 讓任何拿到網址的人，都能建立自己的觀影紀錄。使用
 
 ## 軟體測試
 
-這個功能是以軟體測試為主題開發的：**每一個行為都先寫測試，再寫實作（TDD）**。完整的測試設計、每個 commit 的執行過程與結果，都記錄在 [`docs/testing/add-movie.md`](docs/testing/add-movie.md)。
+這個專案是以軟體測試為主題開發的：**每一個行為都先寫測試，再寫實作（TDD）**。每個功能的測試設計、每個 commit 的執行過程與結果，都記錄在 `docs/testing/`：
+
+| 功能 | 測試紀錄 |
+|---|---|
+| 新增、編輯、刪除電影 | [`add-movie.md`](docs/testing/add-movie.md) |
+| 待看清單與狀態轉移 | [`watchlist-transition.md`](docs/testing/watchlist-transition.md)、[`watchlist-id-validation.md`](docs/testing/watchlist-id-validation.md) |
+| TMDB 電影推薦 | [`recommendations.md`](docs/testing/recommendations.md) |
+
+以下的測試策略適用於整個專案；「結果」是目前整個專案的數字，「開發過程」與「變異測試」記錄的是第一個功能（新增、編輯、刪除電影）。
 
 ### 測試策略：測試金字塔
 
 | 層級 | 方法 | 測試對象 | 工具 | 數量 |
 |---|---|---|---|---|
-| 單元測試 | **等價劃分（EP）＋ 邊界值分析（BVA）** | 表單驗證規則、新增／編輯／刪除的邏輯 | Vitest | 361 個單元與整合測試 |
-| 整合測試 | **以 MSW 模擬 OMDb** | 從畫面操作到 API、localStorage，再回到畫面的完整流程 | Testing Library、MSW | （同上） |
-| E2E 測試 | **真實瀏覽器** | jsdom 看不到的部分：版面、對比度、鍵盤與焦點、重新整理後資料仍在 | Puppeteer | 14 個 |
+| 單元測試 | **等價劃分（EP）＋ 邊界值分析（BVA）** | 表單驗證規則、新增／編輯／刪除、待看清單、推薦的邏輯 | Vitest | 564 個單元與整合測試 |
+| 整合測試 | **以 MSW 模擬 OMDb 與 TMDB** | 從畫面操作到 API、localStorage，再回到畫面的完整流程 | Testing Library、MSW | （同上） |
+| E2E 測試 | **真實瀏覽器** | jsdom 看不到的部分：版面、對比度、鍵盤與焦點、重新整理後資料仍在 | Puppeteer | 20 個 |
 | 持續整合 | **每次 push 自動執行** | 以上全部，加上 Lint、型別檢查、覆蓋率下限、Build | GitHub Actions | 2 個平行的 job |
 
 - **EP ＋ BVA**：每個欄位都依規則劃分有效與無效的類別，並測試每個邊界的兩側，例如評分的 -0.1、0、10、10.1，以及心得的 499、500、501 字。全部以表格式測試撰寫，每個案例都有編號（如 `BVA-RATING-5`）。
-- **測試替身**：OMDb 一律以 Stub、Fake 或 MSW 模擬，所以測試不需要網路，也不會消耗 API 額度；「今天」以參數傳入，測試結果不受執行日期影響。
-- **E2E 使用假 key**：測試時以假的 API key build 網站，並在瀏覽器內攔截所有 OMDb 請求，開發者的真 key 不會被用到。
+- **測試替身**：OMDb 與 TMDB 一律以 Stub、Fake 或 MSW 模擬，所以測試不需要網路，也不會消耗 API 額度；「今天」以參數傳入，測試結果不受執行日期影響。
+- **E2E 使用假 key**：測試時以假的 OMDb 與 TMDB key build 網站，並在瀏覽器內攔截所有 OMDb 與 TMDB 請求，開發者的真 key 不會被用到。
 
 ### 結果
 
 | 項目 | 結果 |
 |---|---|
-| 單元＋整合測試 | 361 個全部通過（本分支新增 245 個），約 20 秒 |
-| E2E 測試 | 14 個全部通過，在 macOS 與 Linux 上都驗證過，約 30 秒 |
-| 覆蓋率 | Statements 98.7%、Branches 95.6%、Functions 98.5%、Lines 99.2% |
+| 單元＋整合測試 | 564 個全部通過（新增電影 245 個、待看清單 72 個、電影推薦 131 個） |
+| E2E 測試 | 20 個全部通過（電影推薦新增 4 個），CI 在 Linux 上執行 |
+| 覆蓋率 | Statements 98.18%、Branches 95.63%、Functions 98.95%、Lines 99.13% |
 | 覆蓋率下限 | 95% / 90% / 95% / 95%，低於下限時 CI 會失敗 |
-| 變異測試 | 共 92 個植入的錯誤，最後全部被測試抓到 |
+| 變異測試 | 新增電影 92 個、電影推薦 83 個植入的錯誤，最後全部被測試抓到 |
 | CI | 每次 push 約 1 分鐘，兩個 job 平行執行 |
 
 ### 開發過程（6 個 commit）
@@ -162,6 +173,8 @@ npm run test:coverage   # 同上，並產生覆蓋率報告（coverage/）
 npm run test:e2e        # E2E：以假 key build 網站，在 Chrome 中執行
 ```
 
+> **Windows：** E2E 的啟動設定（`e2e/setup/server.ts`）以 `npx` 啟動 Vite、以 process group 結束伺服器，只能在 macOS 與 Linux 上執行；在 Windows 上請使用 WSL，或以 CI 的結果為準。
+
 每次 push 都會在 GitHub Actions 上執行完整的檢查（`.github/workflows/ci.yml`）。每次 run 都可以下載覆蓋率報告；E2E 失敗時，也會保留失敗畫面的截圖。
 
 ---
@@ -199,6 +212,57 @@ npm run test:e2e        # E2E：以假 key build 網站，在 Chrome 中執行
 
 ---
 
+## 新增的功能：TMDB 電影推薦
+
+這個分支（`feature/movie-recommendations`）在待看清單下方新增「Recommended for you」區塊，依你評分高的電影，透過 [TMDB API](https://developer.themoviedb.org/) 推薦還沒看過的電影。
+
+| 操作 | 結果 |
+|---|---|
+| **Get recommendations** | 從已看清單挑個人評分 7 分以上的電影（最多 3 部）當作種子，向 TMDB 查詢推薦，顯示最多 10 部，每部有海報、片名、年份與 TMDB 評分 |
+| **Plan it** | 把推薦的電影加入待看清單，卡片立刻從推薦區塊消失 |
+
+- **只推薦沒看過的**：已看過、已在待看清單的電影都會排除（IMDb ID 不分大小寫）；被越多部種子推薦的排越前面，再依 TMDB 評分排序。
+- **節省額度**：按下按鈕才查詢，開啟網站時不會發出任何 TMDB 請求；一次推薦最多約 26 個請求；推薦結果不存檔，重新整理後再按一次即可。
+- **錯誤會說明原因**：key 無效、請求太多、網路中斷各自有不同的訊息；還沒有 7 分以上的電影、沒有新的推薦，也會分別提示。
+- **TMDB key 是選填**：沒有設定時，區塊只顯示設定方式，網站其他功能照常使用。
+- **出處**：依 TMDB 的使用條款，頁尾標示資料來源與「未經 TMDB 認可」的聲明。
+
+### 測試
+
+以 TDD 分 6 個階段開發，本功能新增 131 個單元與整合測試、4 個 E2E 測試。每個階段都先 push 會失敗的測試（紅燈），再 push 實作（綠燈），由 CI 留下紀錄（commit 連到該次 CI）：
+
+| 階段 | 內容 | 測試 | 紅燈 commit | 綠燈 commit |
+|---|---|---|---|---|
+| 0 | 分析：規格、EP／BVA、測試規劃 | — | — | — |
+| 1 | 純函式：挑種子、合併排序、排除已知電影 | 38 個 | [`a59f5b3`](https://github.com/leafs2/filmlog-tdd/actions/runs/47486459439) | [`a21b1bd`](https://github.com/leafs2/filmlog-tdd/actions/runs/47487049857) |
+| 2 | TMDB 用戶端：三種請求與錯誤分類 | 42 個 | [`f59770c`](https://github.com/leafs2/filmlog-tdd/actions/runs/47487508589) | [`1dda1e1`](https://github.com/leafs2/filmlog-tdd/actions/runs/47487981313) |
+| 3 | 推薦流程：依序查詢、上限、提早停止 | 24 個 | [`6366e08`](https://github.com/leafs2/filmlog-tdd/actions/runs/47490577565) | [`92f1a7f`](https://github.com/leafs2/filmlog-tdd/actions/runs/47491100976) |
+| 4 | hook 與畫面、頁尾出處 | 13 ＋ 14 個 | [`bef7c0e`](https://github.com/leafs2/filmlog-tdd/actions/runs/47491596029) | [`ed78cde`](https://github.com/leafs2/filmlog-tdd/actions/runs/47494099488) |
+| 5 | E2E：完整流程、401、只用鍵盤、390px 手機 | 4 個 | [`8d84c85`](https://github.com/leafs2/filmlog-tdd/actions/runs/47495563342) | [`fdf3d14`](https://github.com/leafs2/filmlog-tdd/actions/runs/47497205404) |
+| 6 | 文件與 README | — | — | — |
+
+紅燈 commit 在 CI 上都只在預期的步驟失敗：階段 1～4 在「Unit + integration tests」，階段 5 在「E2E tests」，其他步驟都通過。
+
+| 項目 | 結果 |
+|---|---|
+| 覆蓋率 | 推薦功能的 5 個程式檔（`lib/recommend.ts`、`services/tmdb.ts`、`services/recommend.ts`、`useRecommendations.ts`、`RecommendSection.tsx`）四項都是 100% |
+| 變異測試 | 83 個植入的錯誤；第一次有 4 個存活，補測後全部被殺死 |
+
+測試過程中發現的問題：
+
+| 問題 | 怎麼發現的 |
+|---|---|
+| 舊版待看清單可能存著大寫的 IMDb ID（如 `TT0816692`），若比對時只轉換一邊，已在清單中的電影仍會被推薦 | 變異測試：拿掉「已知 ID 轉小寫」，測試仍然通過 |
+| 完全沒有設定 `VITE_TMDB_API_KEY` 的情況沒有被測試 | 覆蓋率：`?? ''` 的分支從未執行 |
+| 真的 TMDB 用戶端與推薦流程之間的轉接從未執行 | 覆蓋率：Functions 只有 71% |
+| 「快速點兩下只查一輪」的測試，第二次點擊其實發生在查詢結束後 | 綠燈時測試失敗；加探針後發現模擬伺服器回應太快，改成讓請求停住再點 |
+| E2E 的 build 沒有 TMDB key，推薦區塊整個不會出現 | E2E 紅燈；單元與整合測試都自己提供 key，只有真正 build 出來的網站看得到 |
+| 「開啟頁面就自動查詢」不會被發現：當下已看清單還沒載入，所以沒有發出任何請求 | E2E 的變異測試；改成同時檢查畫面文字 |
+
+測試設計、EP／BVA 表格、每個階段的紀錄與變異測試結果見 [`docs/testing/recommendations.md`](docs/testing/recommendations.md)。
+
+---
+
 ## 技術架構
 
 | 項目 | 使用 |
@@ -209,7 +273,8 @@ npm run test:e2e        # E2E：以假 key build 網站，在 Chrome 中執行
 | 測試 | [Vitest](https://vitest.dev/)、[Testing Library](https://testing-library.com/)、[MSW](https://mswjs.io/)、[Puppeteer](https://pptr.dev/) |
 | CI | GitHub Actions |
 | 電影資料 | [OMDb API](https://www.omdbapi.com/)（免費方案） |
-| 清單儲存 | 瀏覽器 `localStorage`（key：`filmlog:movies`） |
+| 電影推薦 | [TMDB API](https://developer.themoviedb.org/)（免費，限非商業用途） |
+| 清單儲存 | 瀏覽器 `localStorage`（key：`filmlog:movies`、`filmlog:watchlist`） |
 | 部署 | 任何靜態網站主機（GitHub Pages、Netlify、Vercel 等） |
 
 ---
@@ -243,6 +308,16 @@ VITE_OMDB_API_KEY=your_key_here
 
 > **注意：** 這把 key 會被打包進前端程式碼，任何開啟網站的人都看得到，所有訪客的查詢也都會計入它的每日額度。沒有後端的情況下無法避免，所以請使用這個專案專用的免費 key。
 
+### 3. （選填）申請免費的 TMDB API key
+
+電影推薦需要 TMDB 的 key。到 [themoviedb.org](https://www.themoviedb.org/signup) 註冊後，在 [API 設定頁](https://www.themoviedb.org/settings/api) 申請（選擇非商業用途），把 **API Key**（不是 Read Access Token）填入 `.env.local`：
+
+```bash
+VITE_TMDB_API_KEY=your_tmdb_key_here
+```
+
+填好後重新啟動 `npm run dev`。沒有設定時，推薦區塊只會顯示設定方式。這把 key 同樣會被打包進前端程式碼，請使用這個專案專用的 key。
+
 ### 指令
 
 | 指令 | 用途 |
@@ -256,13 +331,13 @@ VITE_OMDB_API_KEY=your_key_here
 | `npm run test:coverage` | 執行測試並產生覆蓋率報告 |
 | `npm run test:e2e` | 執行 Puppeteer E2E 測試 |
 
-### 3. 免費部署
+### 4. 免費部署
 
 FilmLog 會 build 成 `dist/` 裡的靜態網站。各平台的設定都相同：
 
 - **Build command：** `npm run build`
 - **Output directory：** `dist`
-- **環境變數：** `VITE_OMDB_API_KEY` = 你的 OMDb key（在 build 時讀取）
+- **環境變數：** `VITE_OMDB_API_KEY` = 你的 OMDb key；`VITE_TMDB_API_KEY` = 你的 TMDB key（選填）。兩者都在 build 時讀取
 
 <details>
 <summary><strong>Netlify</strong></summary>
@@ -270,7 +345,7 @@ FilmLog 會 build 成 `dist/` 裡的靜態網站。各平台的設定都相同�
 1. 到 [app.netlify.com](https://app.netlify.com/) 以 GitHub 登入
 2. **Add new site** → **Import an existing project**，選擇這個 repo
 3. Build command 填 `npm run build`，publish directory 填 `dist`
-4. 在 **Site configuration** → **Environment variables** 加入 `VITE_OMDB_API_KEY`
+4. 在 **Site configuration** → **Environment variables** 加入 `VITE_OMDB_API_KEY`（以及選填的 `VITE_TMDB_API_KEY`）
 5. 按 **Deploy site**
 
 </details>
@@ -281,7 +356,7 @@ FilmLog 會 build 成 `dist/` 裡的靜態網站。各平台的設定都相同�
 1. 到 [vercel.com](https://vercel.com/) 以 GitHub 登入
 2. **Add New** → **Project**，匯入這個 repo
 3. Framework Preset 選 **Vite**（build 設定會自動填好）
-4. 在 **Environment Variables** 加入 `VITE_OMDB_API_KEY`
+4. 在 **Environment Variables** 加入 `VITE_OMDB_API_KEY`（以及選填的 `VITE_TMDB_API_KEY`）
 5. 按 **Deploy**
 
 </details>
@@ -295,7 +370,7 @@ FilmLog 會 build 成 `dist/` 裡的靜態網站。各平台的設定都相同�
 npm run build -- --base=/<repo>/
 ```
 
-接著發布 `dist/`，例如使用官方的 [Vite GitHub Pages workflow](https://vite.dev/guide/static-deploy.html#github-pages)。把 `VITE_OMDB_API_KEY` 設成 repository secret，並在 build 步驟以環境變數傳入。
+接著發布 `dist/`，例如使用官方的 [Vite GitHub Pages workflow](https://vite.dev/guide/static-deploy.html#github-pages)。把 `VITE_OMDB_API_KEY`（以及選填的 `VITE_TMDB_API_KEY`）設成 repository secret，並在 build 步驟以環境變數傳入。
 
 </details>
 
@@ -365,6 +440,8 @@ npm run build -- --base=/<repo>/
 
 `id` 在待看清單內唯一；`added_date` 是加入日期（`YYYY-MM-DD`）；`name` 為選填，取代 OMDb 的片名。移到已看清單時會取得新的 `id`。
 
+TMDB 的推薦結果不存檔，每次按「Get recommendations」都重新查詢。
+
 ---
 
 ## 專案結構
@@ -373,10 +450,10 @@ npm run build -- --base=/<repo>/
 src/
 ├── components/   UI 元件（MovieDialog、MoodPicker、StarRating、MovieCard 等）
 ├── config/       site.ts：首頁文字、repo 連結、出處
-├── hooks/        useMovies（讀取、新增、修改、刪除與統計）、useLibrary（已看與待看清單）、useFilmSearch、useMovieFilters
-├── lib/          純函式：驗證規則、排序、篩選、分組、統計、格式化
-├── services/     addMovie、editMovie、watchlist、OMDb 用戶端、localStorage 存取
-├── test/         測試共用工具：MSW 模擬伺服器、測試資料
+├── hooks/        useMovies（讀取、新增、修改、刪除與統計）、useLibrary（已看與待看清單）、useRecommendations、useFilmSearch、useMovieFilters
+├── lib/          純函式：驗證規則、排序、篩選、分組、統計、格式化、推薦的挑選與排序
+├── services/     addMovie、editMovie、watchlist、OMDb 與 TMDB 用戶端、推薦流程、localStorage 存取
+├── test/         測試共用工具：MSW 模擬伺服器（OMDb、TMDB）、測試資料
 ├── types/        共用的 TypeScript 型別
 └── index.css     Tailwind 主題（顏色、字型、動畫）
 e2e/              Puppeteer E2E 測試與啟動伺服器的設定
@@ -407,3 +484,5 @@ docs/testing/     軟體測試紀錄
 ## 出處
 
 FilmLog 改編自 Ripon 的 [CineLog](https://github.com/riponcm/cinelog)，原始設計與概念都來自該專案。FilmLog 以 React、TypeScript 與 Tailwind CSS 重新實作，並從個人日誌改成任何人都能使用的觀影清單。
+
+電影資料來自 [OMDb API](https://www.omdbapi.com/)；電影推薦來自 [The Movie Database (TMDB)](https://www.themoviedb.org/)。This product uses the TMDB API but is not endorsed or certified by TMDB.
