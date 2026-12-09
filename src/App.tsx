@@ -7,16 +7,19 @@ import { Header } from './components/Header'
 import { Hero } from './components/Hero'
 import { LoadingOverlay } from './components/LoadingOverlay'
 import { MovieList } from './components/MovieList'
+import { RecommendSection } from './components/RecommendSection'
 import { StatsBar } from './components/StatsBar'
 import { ToWatchSection } from './components/ToWatchSection'
 import { useLibrary } from './hooks/useLibrary'
 import { useMovieFilters } from './hooks/useMovieFilters'
+import { useRecommendations } from './hooks/useRecommendations'
 import type { Movie } from './types/movie'
 
 export default function App() {
   const { movies, status, error, stats, watchTime, recentMovies, options, addMovie, updateMovie, deleteMovie, ...library } =
     useLibrary()
   const { searchInput, setSearch, filters, setFilter, sort, setSort, visibleMovies, listKey } = useMovieFilters(movies)
+  const recommendations = useRecommendations({ watched: movies, watchlist: library.watchlist })
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<Movie | null>(null)
 
@@ -32,6 +35,7 @@ export default function App() {
         onMarkWatched={library.markAsWatched}
         onRemove={library.removeFromWatch}
       />
+      <RecommendSection state={recommendations.state} onRequest={recommendations.request} onPlan={library.addToWatch} />
       <Controls
         search={searchInput}
         filters={filters}

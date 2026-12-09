@@ -8,4 +8,11 @@ export const site = {
 
   /** FilmLog is based on this project — credited in the footer. */
   credit: { name: 'CineLog', author: 'Ripon', url: 'https://github.com/riponcm/cinelog' },
+
+  /** Recommendations come from TMDB, whose terms require this notice. */
+  tmdb: {
+    name: 'The Movie Database (TMDB)',
+    url: 'https://www.themoviedb.org/',
+    notice: 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+  },
 }

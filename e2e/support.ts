@@ -1,9 +1,9 @@
 /**
  * Shared helpers for the Puppeteer E2E tests.
  *
- * Each test gets its own browser context (fresh localStorage). OMDb requests
- * are intercepted in the browser and answered with fixtures, so the tests need
- * no network and never use a real API key.
+ * Each test gets its own browser context (fresh localStorage). OMDb and TMDB
+ * requests are intercepted in the browser and answered with fixtures, so the
+ * tests need no network and never use a real API key.
  */
 import { mkdirSync } from 'node:fs'
 import puppeteer, { type Browser, type ElementHandle, type Page, type Viewport } from 'puppeteer'
@@ -32,9 +32,36 @@ export interface OmdbStub {
   answerAll?: Record<string, string>
 }
 
+/** The TMDB data the stub knows about (docs/testing/recommendations.md, section 5.5). */
+const TMDB_FIND: Record<string, number> = { tt0111161: 278 }
+const TMDB_RECOMMENDATIONS: Record<number, object[]> = {
+  278: [
+    { id: 155, title: 'The Dark Knight', release_date: '2008-07-16', poster_path: '/dark-knight.jpg', vote_average: 8.5 },
+    { id: 27205, title: 'Inception', release_date: '2010-07-15', poster_path: '/inception.jpg', vote_average: 8.4 },
+  ],
+}
+const TMDB_IMDB_IDS: Record<number, string> = { 155: 'tt0468569', 27205: 'tt1375666' }
+
+export interface TmdbStub {
+  /** Every TMDB request answers with this HTTP status instead (e.g. 401). */
+  status?: number
+}
+
+function tmdbAnswer(path: string): { status: number; body: object } {
+  const find = path.match(/^\/find\/(tt\d+)$/)
+  if (find) return { status: 200, body: { movie_results: TMDB_FIND[find[1]] ? [{ id: TMDB_FIND[find[1]] }] : [] } }
+  const recs = path.match(/^\/movie\/(\d+)\/recommendations$/)
+  if (recs) return { status: 200, body: { results: TMDB_RECOMMENDATIONS[Number(recs[1])] ?? [] } }
+  const ids = path.match(/^\/movie\/(\d+)\/external_ids$/)
+  if (ids) return { status: 200, body: { imdb_id: TMDB_IMDB_IDS[Number(ids[1])] ?? null } }
+  return { status: 404, body: { success: false } }
+}
+
 export interface RequestLog {
   lookups: string[]
   searches: string[]
+  /** Paths of every TMDB request, e.g. "/find/tt0111161". */
+  tmdb: string[]
 }
 
 function omdbAnswer(url: URL, stub: OmdbStub) {
@@ -66,19 +93,35 @@ export interface OpenOptions {
   /** Entries saved in localStorage before the app loads. */
   entries?: object[]
   omdb?: OmdbStub
+  tmdb?: TmdbStub
 }
 
 /** Open the app in a fresh context and wait until it has finished loading. */
-export async function openApp({ viewport = DESKTOP, entries, omdb = {} }: OpenOptions = {}) {
+export async function openApp({ viewport = DESKTOP, entries, omdb = {}, tmdb = {} }: OpenOptions = {}) {
   if (!browser) throw new Error('launchBrowser() first')
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   await page.setViewport(viewport)
 
-  const log: RequestLog = { lookups: [], searches: [] }
+  const log: RequestLog = { lookups: [], searches: [], tmdb: [] }
   await page.setRequestInterception(true)
   page.on('request', (req) => {
     const url = new URL(req.url())
+    if (url.hostname === 'api.themoviedb.org') {
+      const path = url.pathname.replace(/^\/3/, '')
+      log.tmdb.push(path)
+      const answer = tmdb.status ? { status: tmdb.status, body: { success: false } } : tmdbAnswer(path)
+      return void req.respond({
+        status: answer.status,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify(answer.body),
+      })
+    }
+    if (url.hostname === 'image.tmdb.org') {
+      const svg = decodeURIComponent(poster(url.pathname.split('/').pop()!, '#22304a').split(',')[1])
+      return void req.respond({ status: 200, contentType: 'image/svg+xml', body: svg })
+    }
     if (url.hostname !== 'www.omdbapi.com') return void req.continue()
     if (url.searchParams.has('i')) log.lookups.push(url.searchParams.get('i')!)
     if (url.searchParams.has('s')) log.searches.push(url.searchParams.get('s')!)
